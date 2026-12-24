@@ -1,15 +1,14 @@
-/// Composition root: the one `http.App` layer. Route ids are registered
-/// here and `dispatch` switches on them; each domain's handlers live in
-/// their own file (`auth.blood`, `todos.blood`, `pages.blood`) so a URL's
-/// file can be derived from its first segment:
+/// Composition root: the one `http.App` layer. It registers route ids
+/// and switches to the domain handler in `src/routes/` named by the
+/// URL's first segment — nothing else lives here:
 ///
-///   /           pages.blood        /todos*     routes in dispatch below
-///   /login      auth flow          /register   auth flow
-///   /health     here (machine)     /static/*   assets.blood
+///   /            routes/home.blood    /todos*      routes/todos.blood
+///   /login       routes/auth.blood    /register    routes/auth.blood
+///   /health      routes/home.blood    /static/*    routes/home.blood
 ///
-/// Cross-cutting concerns run here in a fixed order: unmatched → auth
-/// rate limit → CSRF (inside dispatch) → handler → flash clear →
-/// security headers.
+/// Cross-cutting concerns run in a fixed order: unmatched → auth rate
+/// limit → CSRF (top of dispatch) → handler → flash clear → security
+/// headers.
 namespace fondasi_blood
 
 /// Valid-format PHC string verified against when the email is unknown,
@@ -67,194 +66,19 @@ fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db,
     }
 
     match req.route_id() {
-        // Machine endpoints: no layout, no session work.
-        10u32 => http.Response.text(200u16, "ok\n"),
-        11u32 => http.Response.text(200u16, APP_CSS.clone()).with_content_type("text/css; charset=utf-8"),
-        12u32 => http.Response.text(200u16, APP_JS.clone()).with_content_type("application/javascript; charset=utf-8"),
-
-        0u32 => {
-            let (csrf, set_cookie) = ensure_csrf(req)
-            let page: http.SafeHtml = home_page(email_of(current_user(req)?), csrf.clone(), read_flash(req))
-            with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
-        }
-
-        1u32 => {
-            match current_user(req)? {
-                .Some(_) => redirect303("/todos"),
-                .None => {
-                    let (csrf, set_cookie) = ensure_csrf(req)
-                    with_csrf_cookie(cfg, http.Response.html(200u16, login_page(csrf, read_flash(req), .None, "")), set_cookie)
-                }
-            }
-        }
-
-        3u32 => {
-            match current_user(req)? {
-                .Some(_) => redirect303("/todos"),
-                .None => {
-                    let (csrf, set_cookie) = ensure_csrf(req)
-                    with_csrf_cookie(cfg, http.Response.html(200u16, register_page(csrf, read_flash(req), .None, "")), set_cookie)
-                }
-            }
-        }
-
-        2u32 => {
-            let email: str = form_field(pairs, "email")
-            let password: str = form_field(pairs, "password")
-            let user_id: Option<i64> = match find_user_by_email(email.clone())? {
-                .Some(u) => {
-                    if verify_password(password.clone(), u.pass_hash.clone()) {
-                        .Some(u.id)
-                    } else {
-                        .None
-                    }
-                }
-                .None => {
-                    let _ = verify_password(password.clone(), DUMMY_HASH.clone())
-                    .None
-                }
-            }
-            match user_id {
-                .Some(id) => {
-                    match start_session(id)? {
-                        .Some(token) => {
-                            let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                            with_flash(cfg, resp, "Welcome back.")
-                        }
-                        .None => server_error(),
-                    }
-                }
-                .None => {
-                    let (csrf, set_cookie) = ensure_csrf(req)
-                    let page: http.SafeHtml = login_page(csrf.clone(), read_flash(req), .Some("Invalid email or password."), email)
-                    with_csrf_cookie(cfg, http.Response.html(401u16, page), set_cookie)
-                }
-            }
-        }
-
-        4u32 => {
-            let email: str = form_field(pairs, "email")
-            let password: str = form_field(pairs, "password")
-            let (csrf, set_cookie) = ensure_csrf(req)
-            if !valid_email(email.clone()) {
-                let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("Enter a valid email address."), email.clone())
-                return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
-            }
-            if !valid_password(password.clone()) {
-                let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("Password must be at least 8 characters."), email.clone())
-                return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
-            }
-            match find_user_by_email(email.clone())? {
-                .Some(_) => {
-                    let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("That email is already registered."), email.clone())
-                    with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
-                }
-                .None => {
-                    match hash_password(password.clone()) {
-                        .None => server_error(),
-                        .Some(pass_hash) => {
-                            let user: User = create_user(email, pass_hash, now_ms())?
-                            match start_session(user.id)? {
-                                .Some(token) => {
-                                    let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                                    with_flash(cfg, resp, "Account created.")
-                                }
-                                .None => server_error(),
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        5u32 => {
-            match req.header("Cookie") {
-                .Some(header) => {
-                    match http.Cookie.get(header, SESSION_COOKIE) {
-                        .Some(token) => delete_session(hash_token(token))?,
-                        .None => {}
-                    }
-                }
-                .None => {}
-            }
-            let resp: http.Response = with_cookie(redirect303("/"), clear_cookie_header(cfg, SESSION_COOKIE))
-            with_flash(cfg, resp, "Logged out.")
-        }
-
-        6u32 => {
-            match current_user(req)? {
-                .None => with_flash(cfg, redirect303("/login"), "Log in to see your todos."),
-                .Some(user) => {
-                    let (csrf, set_cookie) = ensure_csrf(req)
-                    let todos: Vec<Todo> = list_todos(user.id)?
-                    let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .None, todos)
-                    with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
-                }
-            }
-        }
-
-        7u32 => {
-            match current_user(req)? {
-                .None => redirect303("/login"),
-                .Some(user) => {
-                    let title: str = form_field(pairs, "title")
-                    let (csrf, set_cookie) = ensure_csrf(req)
-                    if !valid_title(title.clone()) {
-                        if wants_partial(req) {
-                            let todos: Vec<Todo> = list_todos(user.id)?
-                            let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .Some("Enter a title up to 200 characters."))
-                            return with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
-                        }
-                        let todos: Vec<Todo> = list_todos(user.id)?
-                        let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .Some("Enter a title up to 200 characters."), todos)
-                        return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
-                    }
-                    create_todo(user.id, title, now_ms())?
-                    if wants_partial(req) {
-                        let todos: Vec<Todo> = list_todos(user.id)?
-                        let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
-                        with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
-                    } else {
-                        with_flash(cfg, redirect303("/todos"), "Todo added.")
-                    }
-                }
-            }
-        }
-
-        8u32 | 9u32 => {
-            match current_user(req)? {
-                .None => redirect303("/login"),
-                .Some(user) => {
-                    let (csrf, set_cookie) = ensure_csrf(req)
-                    let found: Option<Todo> = match parse_param_id(req) {
-                        .Some(id) => find_todo(id, user.id)?,
-                        .None => .None,
-                    }
-                    match found {
-                        .None => {
-                            let page: http.SafeHtml = error_page("404", "Todo not found.", .Some(user.email.clone()), csrf, read_flash(req))
-                            with_csrf_cookie(cfg, http.Response.html(404u16, page), set_cookie)
-                        }
-                        .Some(todo) => {
-                            if req.route_id() == 8u32 {
-                                let next_done: i64 = if todo.done == 1i64 { 0i64 } else { 1i64 }
-                                set_todo_done(todo.id, user.id, next_done)?
-                            } else {
-                                delete_todo(todo.id, user.id)?
-                            }
-                            if wants_partial(req) {
-                                let todos: Vec<Todo> = list_todos(user.id)?
-                                let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
-                                with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
-                            } else {
-                                redirect303("/todos")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+        0u32 => home_route(cfg, mut req)?,
+        1u32 => login_page_route(cfg, mut req)?,
+        2u32 => login_submit(cfg, mut req, pairs)?,
+        3u32 => register_page_route(cfg, mut req)?,
+        4u32 => register_submit(cfg, mut req, pairs)?,
+        5u32 => logout_submit(cfg, mut req)?,
+        6u32 => todos_page_route(cfg, mut req)?,
+        7u32 => todo_create(cfg, mut req, pairs)?,
+        8u32 => todo_action(cfg, mut req, true)?,
+        9u32 => todo_action(cfg, mut req, false)?,
+        10u32 => health_route(),
+        11u32 => css_route(),
+        12u32 => js_route(),
         _ => http.Response.status(404u16),
     }
 }

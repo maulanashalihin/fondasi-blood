@@ -1,0 +1,16 @@
+/// Sessions table: typed SQL, one function per query. Only token
+/// hashes are stored; expiry is enforced in the lookup query.
+namespace fondasi_blood
+
+pub fn create_session(token_hash: str, user_id: i64, created_at: i64, expires_at: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES($token_hash, $user_id, $created_at, $expires_at)".exec()?
+}
+
+pub fn delete_session(token_hash: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM sessions WHERE token_hash = $token_hash".exec()?
+}
+
+fn find_user_by_session(token_hash: str) -> Option<User> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now: i64 = now_ms()
+    sql"SELECT u.id, u.email, u.pass_hash, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $token_hash AND s.expires_at > $now".query_opt<User>()?
+}

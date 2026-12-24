@@ -14,7 +14,7 @@ embedded constants served by the binary itself.
 > **Crypto warning.** Upstream Blood marks `std.crypto` early
 > pre-alpha and unaudited ("don't use them in production"). Password
 > hashing here is textbook argon2id (RFC 9106 vector-tested), but
-> treat `auth.blood` as a labeled swap point if you need audited
+> treat `src/auth/password.blood` as a labeled swap point if you need audited
 > crypto for a real launch.
 
 ## Quickstart
@@ -116,16 +116,28 @@ Everything below works out of the box and is covered by tests:
 
 ```
 package.blood       manifest (src: "src" points at the sources below)
-src/                all Blood sources, one namespace (fondasi_blood)
+src/                all Blood sources, one namespace (fondasi_blood);
+                    folders are for humans — Blood modules are namespaces
 ├── main.blood      entry: load_config → Open(db) → init_db → serve
 ├── config.blood    env read once, validated, fail-fast
-├── db.blood        MIGRATION_1..N constants + all_migrations() + init_db()
-├── auth.blood      argon2id hashing, tokens, users/sessions SQL, current_user
-├── todos.blood     todo SQL (owner-scoped) + title validation
-├── security.blood  cookies, flash, CSRF, partial detection, headers
-├── pages.blood     layout + every page/fragment (HtmlBuf → SafeHtml)
-├── assets.blood    APP_CSS / APP_JS embedded constants
-├── app.blood       FondasiApp layer: route registry + dispatch + rate limit
+├── util.blood      now_ms, constant-time equality, substring search
+├── app.blood       FondasiApp layer: route registry + thin dispatch + rate limit
+├── db/
+│   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db()
+│   ├── users.blood       users SQL (find/create by email)
+│   ├── sessions.blood    sessions SQL (create/delete/resolve by token hash)
+│   └── todos.blood       todo SQL (owner-scoped) + title validation
+├── auth/
+│   ├── password.blood    argon2id hashing/verification (PHC string)
+│   └── session.blood     tokens, current_user, credential validation
+├── routes/
+│   ├── home.blood        / + /health + /static/*
+│   ├── auth.blood        /login, /register, /logout handlers
+│   └── todos.blood       /todos* handlers (page, create, toggle, delete)
+├── web/
+│   ├── security.blood    cookies, flash, CSRF, partial detection, headers
+│   ├── pages.blood       layout + every page/fragment (HtmlBuf → SafeHtml)
+│   └── assets.blood      APP_CSS / APP_JS embedded constants
 └── app_tests.blood http.call end-to-end suite
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
 prompts/            deploy-systemd.md, update-systemd.md
@@ -139,16 +151,18 @@ Blood-native shape of the fondasi pattern, not a compromise.
 
 Same steps every time (example: posts):
 
-1. **DB**: add `MIGRATION_N` in `src/db.blood` + register it in
-   `all_migrations()`. Never edit an applied migration.
-2. **Queries**: typed functions in the domain file (`src/todos.blood`
-   style) using `sql"..."` with `@derive(sql.Row)` structs. One
-   function per query, owner-scoping in SQL.
-3. **Page**: fragment/page functions in `src/pages.blood` built on
+1. **DB**: add `MIGRATION_N` in `src/db/migrations.blood` + register
+   it in `all_migrations()`. Never edit an applied migration.
+2. **Queries**: typed functions in the domain file under `src/db/`
+   (`src/db/todos.blood` style) using `sql"..."` with
+   `@derive(sql.Row)` structs. One function per query,
+   owner-scoping in SQL.
+3. **Page**: fragment/page functions in `src/web/pages.blood` built on
    `layout(...)`. User data only via `b.text`/`b.attr`; POST forms
    need the hidden `csrf_token` field (see `hidden_csrf`).
-4. **Route**: add an id in `FondasiApp.routes` and an arm in
-   `dispatch` (src/app.blood). GET renders the full page; enhanced
+4. **Route**: add the handler in `src/routes/<domain>.blood`, an id
+   in `FondasiApp.routes`, and a dispatch arm in `src/app.blood`.
+   GET renders the full page; enhanced
    POSTs return `todo_list_fragment`-style partials when
    `wants_partial(req)`.
 5. **Tests**: extend `src/app_tests.blood` following the register →
@@ -164,7 +178,7 @@ Same steps every time (example: posts):
 - [ ] HTTPS in front (Caddy/Cloudflare): prod cookies are `Secure`.
 - [ ] Read the crypto warning above. `std.crypto` is unaudited
       upstream — decide consciously whether your launch can accept
-      that, or swap `auth.blood`'s two crypto functions.
+      that, or swap `src/auth/password.blood`'s two crypto functions.
 - [ ] Restore drill: copy `app.db` aside, boot against the copy.
 - [ ] `./scripts/dev.sh test` green on the commit you deploy.
 
@@ -172,7 +186,7 @@ Same steps every time (example: posts):
 
 No password reset/email, roles/admin, OAuth, file uploads, JSON API,
 Docker, or PostgreSQL variant. Each is a swap point behind the
-existing shapes (mail would slot in as a `security.blood`-style
+existing shapes (mail would slot in as a `src/web/security.blood`-style
 module; a PG template would reuse the worker-offload route plan).
 The boring core — config, migrations, sessions, headers, tests,
 dev/deploy lifecycle — is the part that should not be reinvented per

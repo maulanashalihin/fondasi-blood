@@ -16,7 +16,7 @@ report at the first red check.
    sha256sum fondasi-blood
    ```
 
-2. **Did the schema change?** `git diff <last-deployed>..HEAD -- src/db.blood`
+2. **Did the schema change?** `git diff <last-deployed>..HEAD -- src/db/migrations.blood`
    (or just look for new `MIGRATION_` constants). If yes, back up the
    database before touching anything:
 

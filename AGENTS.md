@@ -17,18 +17,22 @@ code structurally consistent.
 ## Layout (hard rules)
 
 1. **All sources live in `src/`** (`package.blood` declares
-   `src: "src"`), one package/namespace (`fondasi_blood`). Domain
-   logic lives in its `.blood` file (`src/auth.blood`,
-   `src/todos.blood`); pages/fragments in `src/pages.blood`;
-   composition in `src/app.blood`. New domain = new
-   `src/<domain>.blood` + page functions + one route id/arm in
+   `src: "src"`), one package/namespace (`fondasi_blood`) — folders
+   organize files for humans (`db/`, `auth/`, `routes/`, `web/`);
+   Blood modules are namespaces, so a file in a subfolder still
+   declares `namespace fondasi_blood`. Routes live in
+   `src/routes/<domain>.blood`, SQL in `src/db/<domain>.blood`,
+   auth mechanics in `src/auth/`, rendering in `src/web/`.
+   Composition (route registry + thin dispatch) is `src/app.blood`
+   only. New domain = `src/db/<domain>.blood` + `src/routes/<domain>.blood`
+   + page functions in `src/web/pages.blood` + one route id/arm in
    `src/app.blood`. Never register routes anywhere else (the
    `FondasiApp.routes` + `dispatch` pair is the single registry).
-2. **All SQL lives in the domain file** as one typed function per
-   query (see `todos.blood`), parameterized with `sql"$var"`.
+2. **All SQL lives in `src/db/`** as one typed function per query
+   (see `src/db/todos.blood`), parameterized with `sql"$var"`.
    Owner-scoping (`AND user_id = $user_id`) belongs in SQL, not in
    handler checks. Handlers never build SQL strings by hand.
-3. **Migrations are consts in `src/db.blood`**, registered in order in
+3. **Migrations are consts in `src/db/migrations.blood`**, registered in order in
    `all_migrations()`. Never edit an applied migration — add the
    next `MIGRATION_N`. (Blood has no `include_str!`; embedded string
    consts are the equivalent of fondasi's `.sql` files.)

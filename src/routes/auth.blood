@@ -1,0 +1,106 @@
+/// Auth route handlers: login/register pages + submits, logout.
+/// (Password/session mechanics live in `src/auth/`, SQL in `src/db/`.)
+namespace fondasi_blood
+
+pub fn login_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+    match current_user(req)? {
+        .Some(_) => redirect303("/todos"),
+        .None => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            with_csrf_cookie(cfg, http.Response.html(200u16, login_page(csrf, read_flash(req), .None, "")), set_cookie)
+        }
+    }
+}
+
+pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+    match current_user(req)? {
+        .Some(_) => redirect303("/todos"),
+        .None => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            with_csrf_cookie(cfg, http.Response.html(200u16, register_page(csrf, read_flash(req), .None, "")), set_cookie)
+        }
+    }
+}
+
+pub fn login_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+    let email: str = form_field(pairs, "email")
+    let password: str = form_field(pairs, "password")
+    let user_id: Option<i64> = match find_user_by_email(email.clone())? {
+        .Some(u) => {
+            if verify_password(password.clone(), u.pass_hash.clone()) {
+                .Some(u.id)
+            } else {
+                .None
+            }
+        }
+        .None => {
+            let _ = verify_password(password.clone(), DUMMY_HASH.clone())
+            .None
+        }
+    }
+    match user_id {
+        .Some(id) => {
+            match start_session(id)? {
+                .Some(token) => {
+                    let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
+                    with_flash(cfg, resp, "Welcome back.")
+                }
+                .None => server_error(),
+            }
+        }
+        .None => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            let page: http.SafeHtml = login_page(csrf.clone(), read_flash(req), .Some("Invalid email or password."), email)
+            with_csrf_cookie(cfg, http.Response.html(401u16, page), set_cookie)
+        }
+    }
+}
+
+pub fn register_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+    let email: str = form_field(pairs, "email")
+    let password: str = form_field(pairs, "password")
+    let (csrf, set_cookie) = ensure_csrf(req)
+    if !valid_email(email.clone()) {
+        let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("Enter a valid email address."), email.clone())
+        return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
+    }
+    if !valid_password(password.clone()) {
+        let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("Password must be at least 8 characters."), email.clone())
+        return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
+    }
+    match find_user_by_email(email.clone())? {
+        .Some(_) => {
+            let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("That email is already registered."), email.clone())
+            with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
+        }
+        .None => {
+            match hash_password(password.clone()) {
+                .None => server_error(),
+                .Some(pass_hash) => {
+                    let user: User = create_user(email, pass_hash, now_ms())?
+                    match start_session(user.id)? {
+                        .Some(token) => {
+                            let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
+                            with_flash(cfg, resp, "Account created.")
+                        }
+                        .None => server_error(),
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn logout_submit(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db } fails { sql.Error } {
+    match req.header("Cookie") {
+        .Some(header) => {
+            match http.Cookie.get(header, SESSION_COOKIE) {
+                .Some(token) => delete_session(hash_token(token))?,
+                .None => {}
+            }
+        }
+        .None => {}
+    }
+    let resp: http.Response = with_cookie(redirect303("/"), clear_cookie_header(cfg, SESSION_COOKIE))
+    with_flash(cfg, resp, "Logged out.")
+}

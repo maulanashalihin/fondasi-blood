@@ -1,0 +1,41 @@
+/// Small shared helpers with no domain home of their own.
+namespace fondasi_blood
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } {
+    (std.sys.Clock.now() / 1_000_000u64).to_i64()
+}
+
+/// Constant-time-ish string equality for hashes and tokens: always scans
+/// the longer input so a length mismatch does not short-circuit early.
+pub fn ct_eq(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let diff: u64 = (ab.len() ^ bb.len())
+    let n: u64 = if ab.len() > bb.len() { ab.len() } else { bb.len() }
+    let i: u64 = 0u64
+    while i < n {
+        let x: u64 = if i < ab.len() { ab[i].to_u64() } else { 0u64 }
+        let y: u64 = if i < bb.len() { bb[i].to_u64() } else { 0u64 }
+        diff = diff | (x ^ y)
+        i = i + 1u64
+    }
+    diff == 0u64
+}
+
+fn index_of_str(haystack: str, needle: str) -> Option<u64> {
+    let h: [u8] = haystack
+    let n: [u8] = needle
+    if n.len() == 0u64 || n.len() > h.len() { return .None }
+    let at: u64 = 0u64
+    while at + n.len() <= h.len() {
+        let k: u64 = 0u64
+        let same: bool = true
+        while k < n.len() {
+            if h[at + k] != n[k] { same = false }
+            k = k + 1u64
+        }
+        if same { return .Some(at) }
+        at = at + 1u64
+    }
+    .None
+}

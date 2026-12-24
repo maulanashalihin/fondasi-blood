@@ -1,0 +1,19 @@
+/// Users table: typed SQL, one function per query (the dulak pattern —
+/// raw parameterized SQL, no ORM).
+namespace fondasi_blood
+
+@derive(sql.Row, Eq, Show)
+pub struct User {
+    id: i64,
+    email: str,
+    pass_hash: str,
+    created_at: i64,
+}
+
+pub fn find_user_by_email(email: str) -> Option<User> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, email, pass_hash, created_at FROM users WHERE email = $email".query_opt<User>()?
+}
+
+pub fn create_user(email: str, pass_hash: str, created_at: i64) -> User needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO users(email, pass_hash, created_at) VALUES($email, $pass_hash, $created_at) RETURNING id, email, pass_hash, created_at".returning_one<User>()?
+}

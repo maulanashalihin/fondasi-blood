@@ -4,6 +4,10 @@
 /// each helper is small enough to explain in one sentence.
 namespace fondasi_blood
 
+pub const SESSION_COOKIE: str = "fondasi_session"
+pub const CSRF_COOKIE: str = "fondasi_csrf"
+pub const FLASH_COOKIE: str = "fondasi_flash"
+
 fn cookie_options(cfg: Config, max_age: Option<u64>) -> http.CookieOptions {
     http.CookieOptions { secure: cfg.is_prod(), max_age: max_age }
 }

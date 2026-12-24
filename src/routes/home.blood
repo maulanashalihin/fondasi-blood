@@ -1,0 +1,23 @@
+/// Home page plus the machine endpoints (health, embedded assets).
+/// Handlers are plain functions: `app.blood`'s dispatch switches to
+/// them by route id, the way fondasi's router groups machine routes
+/// apart from HTML pages.
+namespace fondasi_blood
+
+pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+    let (csrf, set_cookie) = ensure_csrf(req)
+    let page: http.SafeHtml = home_page(email_of(current_user(req)?), csrf.clone(), read_flash(req))
+    with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+}
+
+pub fn health_route() -> http.Response {
+    http.Response.text(200u16, "ok\n")
+}
+
+pub fn css_route() -> http.Response {
+    http.Response.text(200u16, APP_CSS.clone()).with_content_type("text/css; charset=utf-8")
+}
+
+pub fn js_route() -> http.Response {
+    http.Response.text(200u16, APP_JS.clone()).with_content_type("application/javascript; charset=utf-8")
+}
