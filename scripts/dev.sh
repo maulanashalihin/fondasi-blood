@@ -31,7 +31,7 @@ load_env() {
     fi
 }
 
-url() { echo "http://127.0.0.1:${PORT:-3001}"; }
+url() { echo "http://127.0.0.1:${PORT:-8081}"; }
 
 build_bin() {
     mkdir -p "$STATE"

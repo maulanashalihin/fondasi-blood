@@ -4,7 +4,7 @@
 namespace fondasi_blood
 
 fn test_cfg() -> Config {
-    Config { port: 3001u16, db_path: ":memory:", base_url: "http://localhost:3001", env: "dev" }
+    Config { port: 8081u16, db_path: ":memory:", base_url: "http://localhost:8081", env: "dev" }
 }
 
 fn body_text(res: http.Response) -> str {

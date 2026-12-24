@@ -22,7 +22,7 @@ embedded constants served by the binary itself.
 ```sh
 cp .env.example .env
 ./scripts/dev.sh dev        # or: ./scripts/dev.sh dev-bg (detached, agent-friendly)
-# open http://127.0.0.1:3001 — register an account, add a todo
+# open http://127.0.0.1:8081 — register an account, add a todo
 ```
 
 Requires the `blood` compiler with Clang 16+ (same as any Blood
@@ -107,9 +107,9 @@ Everything below works out of the box and is covered by tests:
 
 | Variable | Default | Notes |
 |---|---|---|
-| `PORT` | `3001` | listen port (1–65535) |
+| `PORT` | `8081` | listen port (1–65535) |
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
-| `BASE_URL` | `http://localhost:3001` | must be http(s); localhost refused in prod |
+| `BASE_URL` | `http://localhost:8081` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
 
 ## Structure
