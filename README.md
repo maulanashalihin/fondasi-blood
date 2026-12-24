@@ -115,7 +115,8 @@ Everything below works out of the box and is covered by tests:
 ## Structure
 
 ```
-*.blood (package root, namespace fondasi_blood)
+package.blood       manifest (src: "src" points at the sources below)
+src/                all Blood sources, one namespace (fondasi_blood)
 ├── main.blood      entry: load_config → Open(db) → init_db → serve
 ├── config.blood    env read once, validated, fail-fast
 ├── db.blood        MIGRATION_1..N constants + all_migrations() + init_db()
@@ -138,19 +139,19 @@ Blood-native shape of the fondasi pattern, not a compromise.
 
 Same steps every time (example: posts):
 
-1. **DB**: add `MIGRATION_N` in `db.blood` + register it in
+1. **DB**: add `MIGRATION_N` in `src/db.blood` + register it in
    `all_migrations()`. Never edit an applied migration.
-2. **Queries**: typed functions in the domain file (`todos.blood`
+2. **Queries**: typed functions in the domain file (`src/todos.blood`
    style) using `sql"..."` with `@derive(sql.Row)` structs. One
    function per query, owner-scoping in SQL.
-3. **Page**: fragment/page functions in `pages.blood` built on
+3. **Page**: fragment/page functions in `src/pages.blood` built on
    `layout(...)`. User data only via `b.text`/`b.attr`; POST forms
    need the hidden `csrf_token` field (see `hidden_csrf`).
 4. **Route**: add an id in `FondasiApp.routes` and an arm in
-   `dispatch` (app.blood). GET renders the full page; enhanced
+   `dispatch` (src/app.blood). GET renders the full page; enhanced
    POSTs return `todo_list_fragment`-style partials when
    `wants_partial(req)`.
-5. **Tests**: extend `app_tests.blood` following the register →
+5. **Tests**: extend `src/app_tests.blood` following the register →
    act → assert pattern.
 6. **Verify**: `./scripts/dev.sh check && ./scripts/dev.sh test`,
    then click through it (restart the bg server to pick up changes —

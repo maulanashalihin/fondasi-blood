@@ -16,22 +16,23 @@ code structurally consistent.
 
 ## Layout (hard rules)
 
-1. **All files are one package/namespace** (`fondasi_blood`) at the
-   repo root. Domain logic lives in its `.blood` file (`auth.blood`,
-   `todos.blood`); pages/fragments in `pages.blood`; composition in
-   `app.blood`. New domain = new `<domain>.blood` + page functions +
-   one route id/arm in `app.blood`. Never register routes anywhere
-   else (the `FondasiApp.routes` + `dispatch` pair is the single
-   registry).
+1. **All sources live in `src/`** (`package.blood` declares
+   `src: "src"`), one package/namespace (`fondasi_blood`). Domain
+   logic lives in its `.blood` file (`src/auth.blood`,
+   `src/todos.blood`); pages/fragments in `src/pages.blood`;
+   composition in `src/app.blood`. New domain = new
+   `src/<domain>.blood` + page functions + one route id/arm in
+   `src/app.blood`. Never register routes anywhere else (the
+   `FondasiApp.routes` + `dispatch` pair is the single registry).
 2. **All SQL lives in the domain file** as one typed function per
    query (see `todos.blood`), parameterized with `sql"$var"`.
    Owner-scoping (`AND user_id = $user_id`) belongs in SQL, not in
    handler checks. Handlers never build SQL strings by hand.
-3. **Migrations are consts in `db.blood`**, registered in order in
+3. **Migrations are consts in `src/db.blood`**, registered in order in
    `all_migrations()`. Never edit an applied migration — add the
    next `MIGRATION_N`. (Blood has no `include_str!`; embedded string
    consts are the equivalent of fondasi's `.sql` files.)
-4. **Env is read once, in `config.blood`** (`load_config`, fail-fast
+4. **Env is read once, in `src/config.blood`** (`load_config`, fail-fast
    with every problem printed). Handlers receive `Config`; never
    read `std.sys.Env` elsewhere. New config key = field in `Config`
    + validation + README table row.
@@ -75,7 +76,7 @@ code structurally consistent.
   `./scripts/dev.sh restart` (it rebuilds). Never run two servers.
 - Verify before finishing: `./scripts/dev.sh check` and
   `./scripts/dev.sh test` green. New features add tests following
-  the `app_tests.blood` pattern (register → act → assert on status,
+  the `src/app_tests.blood` pattern (register → act → assert on status,
   headers, and body via `http.call` + `sql.sqlite.MemoryWith`).
 
 ## Style

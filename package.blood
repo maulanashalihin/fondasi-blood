@@ -2,6 +2,7 @@ Package {
     name: "fondasi_blood"
     version: "0.1.0"
     entry: "fondasi_blood.main"
+    src: "src"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "sql", source: .Blood, caps: [.Clock] }
