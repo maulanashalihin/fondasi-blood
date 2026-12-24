@@ -79,6 +79,7 @@ fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db,
         10u32 => health_route(),
         11u32 => css_route(),
         12u32 => js_route(),
+        13u32 => favicon_route(),
         _ => http.Response.status(404u16),
     }
 }
@@ -103,6 +104,7 @@ layer FondasiApp(cfg: Config): http.App needs { sql.Db, std.sys.Clock, std.sys.R
         b.add(http.Method.Get, "/health", 10u32)?
         b.add(http.Method.Get, "/static/app.css", 11u32)?
         b.add(http.Method.Get, "/static/app.js", 12u32)?
+        b.add(http.Method.Get, "/favicon.svg", 13u32)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {

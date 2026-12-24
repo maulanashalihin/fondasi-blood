@@ -1,126 +1,391 @@
-/// Page bodies and list fragments, built with `http.HtmlBuf`: user
-/// data is escaped as it is written (`b.text` / `b.attr`), and only
-/// `SafeHtml` fragments this package built can be nested. The same
-/// fragment renders in the full page and answers enhanced POSTs.
+/// Page bodies (fondasi-rust's web/templates/*.html, translated to
+/// HtmlBuf builders): user data is escaped as it is written
+/// (`b.text` / `b.attr`/`b.open` attrs), and only `SafeHtml`
+/// fragments this package built can be nested. Every page renders
+/// through exactly one shell from templates/layout.blood.
 namespace fondasi_blood
 
-fn text_field(mut b: http.HtmlBuf, label: str, input_type: str, name: str, value: str, autocomplete: str) {
-    b.open("label", [("for", name.clone())])
+fn alert_error(mut b: http.HtmlBuf, msg: str) {
+    b.open("div", [("class", "alert-error"), ("role", "alert")])
+    b.raw(icon_svg("alert"))
+    b.open("span", [])
+    b.text(msg)
+    b.close("span")
+    b.close("div")
+}
+
+fn text_field(mut b: http.HtmlBuf, label: str, input_type: str, name: str, value: str, autocomplete: str, error: Option<str>) {
+    b.open("label", [("class", "field-label"), ("for", name.clone())])
+    b.open("span", [("class", "field-label-text")])
     b.text(label)
-    b.close("label")
-    b.void_elem("input", [
+    b.close("span")
+    let input_cls: str = match error {
+        .Some(_) => "field-input input-error",
+        .None => "field-input",
+    }
+    let attrs: Vec<(str, str)> = [
         ("type", input_type.clone()),
         ("name", name.clone()),
         ("id", name.clone()),
         ("value", value.clone()),
         ("required", ""),
         ("autocomplete", autocomplete.clone()),
-    ])
-}
-
-
-fn error_banner(mut b: http.HtmlBuf, error: Option<str>) {
+        ("class", input_cls),
+    ]
     match error {
         .Some(msg) => {
-            b.open("div", [("class", "error"), ("role", "alert")])
+            let err_id: str = "${name}-err"
+            attrs.push(("aria-invalid", "true"))
+            attrs.push(("aria-describedby", err_id.clone()))
+            b.void_elem("input", attrs)
+            b.open("span", [("class", "field-error"), ("id", err_id), ("role", "alert")])
+            b.raw(icon_svg("alert"))
+            b.open("span", [])
             b.text(msg)
-            b.close("div")
+            b.close("span")
+            b.close("span")
         }
-        .None => {}
+        .None => {
+            b.void_elem("input", attrs)
+        }
     }
+    b.close("label")
 }
 
-
-fn auth_page(heading: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<str>, error: Option<str>, email: str, other_link: str, other_text: str) -> http.SafeHtml {
+fn auth_page(heading: str, description: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<str>, top_error: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str, switch_text: str, other_link: str, other_text: str) -> http.SafeHtml {
     let b: http.HtmlBuf = http.HtmlBuf.new()
-    b.open("h1", [])
+    b.raw("<div class='auth-brand-row'>")
+    brand_lockup(mut b, 28u64, "brand-word")
+    b.raw("</div>")
+    b.open("h1", [("class", "auth-title")])
     b.text(heading)
     b.close("h1")
-    error_banner(mut b, error)
-    b.open("form", [("method", "post"), ("action", action.clone()), ("class", "card form-card")])
+    b.open("p", [("class", "auth-desc")])
+    b.text(description)
+    b.close("p")
+    match top_error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    b.open("form", [("method", "post"), ("action", action.clone()), ("novalidate", ""), ("class", "auth-form")])
     hidden_csrf(mut b, csrf)
-    text_field(mut b, "Email", "email", "email", email, "username")
-    text_field(mut b, "Password", "password", "password", "", autocomplete)
-    b.open("button", [("type", "submit"), ("class", "btn btn-primary")])
+    text_field(mut b, "email", "email", "email", email, "email", email_err)
+    text_field(mut b, "password", "password", "password", "", autocomplete, password_err)
+    b.open("button", [("type", "submit"), ("class", "btn btn-primary btn-full")])
     b.text(submit)
     b.close("button")
     b.close("form")
-    b.raw("<p>")
-    b.open("a", [("href", other_link.clone())])
-    b.text(other_text)
+    let card: http.SafeHtml = b.finish()
+
+    let below: http.HtmlBuf = http.HtmlBuf.new()
+    below.open("p", [("class", "auth-switch")])
+    below.text(switch_text)
+    below.open("a", [("href", other_link.clone())])
+    below.text(other_text)
+    below.close("a")
+    below.close("p")
+
+    auth_layout(heading, csrf, flash, card, below.finish())
+}
+
+pub fn login_page(csrf: str, flash: Option<str>, top_error: Option<str>, email: str) -> http.SafeHtml {
+    auth_page(
+        "welcome back",
+        "sign in to continue to your workspace.",
+        "/login",
+        "sign in",
+        "current-password",
+        csrf,
+        flash,
+        top_error,
+        .None,
+        .None,
+        email,
+        "new here? ",
+        "/register",
+        "create an account",
+    )
+}
+
+pub fn register_page(csrf: str, flash: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str) -> http.SafeHtml {
+    auth_page(
+        "create account",
+        "sign up to start capturing todos.",
+        "/register",
+        "create account",
+        "new-password",
+        csrf,
+        flash,
+        .None,
+        email_err,
+        password_err,
+        email,
+        "already have an account? ",
+        "/login",
+        "log in",
+    )
+}
+
+fn quick_card(mut b: http.HtmlBuf, href: str, icon: str, title: str, desc: str) {
+    b.open("a", [("href", href.clone()), ("class", "quick-card")])
+    b.raw("<span class='icon-chip'>")
+    b.raw(icon_svg(icon.clone()))
+    b.raw("</span>")
+    b.open("p", [("class", "quick-title")])
+    b.text(title)
+    b.raw(icon_svg("arrow-right"))
+    b.close("p")
+    b.open("p", [("class", "quick-desc")])
+    b.text(desc)
+    b.close("p")
     b.close("a")
-    b.raw("</p>")
-    layout(heading, .None, csrf, flash, b.finish())
 }
 
-
-pub fn login_page(csrf: str, flash: Option<str>, error: Option<str>, email: str) -> http.SafeHtml {
-    auth_page("Log in", "/login", "Log in", "current-password", csrf, flash, error, email, "/register", "No account? Register")
+/// Guest landing page: hero + app mock window + feature cards
+/// (fondasi-rust home.html guest branch, minus the notes/profile
+/// cards this starter does not have).
+pub fn home_page(csrf: str, flash: Option<str>) -> http.SafeHtml {
+    let b: http.HtmlBuf = http.HtmlBuf.new()
+    b.raw("<section class='hero'>")
+    b.raw("<a href='/register' class='announce-pill'><span class='announce-strong'>fondasi for Blood</span><span class='announce-sub'>http · SQLite · argon2id</span><span class='announce-arrow'>")
+    b.raw(icon_svg("arrow-up-right"))
+    b.raw("</span></a>")
+    b.open("h1", [("class", "hero-title")])
+    b.text("Ship your first ")
+    b.raw("<span class='hero-mark'>")
+    b.raw(brand_mark_svg(32u64))
+    b.raw("</span>")
+    b.text(" Blood app")
+    b.close("h1")
+    b.open("p", [("class", "hero-sub")])
+    b.text("A minimal, fast starting point for server-rendered Blood apps — the boring starter: auth and todos included, no client build step.")
+    b.close("p")
+    b.raw("<div class='hero-ctas'>")
+    b.raw("<a href='/register' class='btn btn-primary btn-lg'>")
+    b.raw(icon_svg("download"))
+    b.text("get started")
+    b.raw("</a>")
+    b.raw("<a href='/login' class='btn btn-secondary btn-lg'>log in</a>")
+    b.raw("</div>")
+    // Decorative app mock (aria-hidden; static preview, no data).
+    b.raw("<div class='mock' aria-hidden='true'><div class='mock-window'>")
+    b.raw("<div class='mock-bar'><span class='mock-dots'><span class='mock-dot dot-danger'></span><span class='mock-dot dot-warning'></span><span class='mock-dot dot-success'></span></span><span class='mock-addr'>")
+    b.raw(icon_svg("lock"))
+    b.text("localhost:8081/todos</span><span class='mock-bar-spacer'></span></div>")
+    b.raw("<div class='mock-body'>")
+    b.raw("<div class='mock-side'><div class='mock-side-brand'>")
+    b.raw(brand_mark_svg(24u64))
+    b.raw("<span class='mock-brand-word'>fondasi-blood</span></div>")
+    b.raw("<span class='mock-nav-item'>")
+    b.raw(icon_svg("home"))
+    b.text("home")
+    b.raw("</span>")
+    b.raw("<span class='mock-nav-item mock-nav-active'>")
+    b.raw(icon_svg("check-square"))
+    b.text("todos")
+    b.raw("</span>")
+    b.raw("</div>")
+    b.raw("<div class='mock-main'>")
+    b.raw("<p class='mock-title'>todos</p>")
+    b.raw("<p class='mock-desc'>capture it, check it off.</p>")
+    b.raw("<div class='mock-composer'><span class='mock-composer-text'>new task… press enter to add</span><span class='mock-add-btn'>add</span></div>")
+    b.raw("<div class='mock-rows'>")
+    b.raw("<div class='mock-row'><s class='mock-row-title done'>sketch the hero section</s><span class='mock-toggle is-done'>")
+    b.raw(icon_svg("undo"))
+    b.raw("</span></div>")
+    b.raw("<div class='mock-row'><span class='mock-row-title'>wire up the profile page</span><span class='mock-toggle'>✓</span></div>")
+    b.raw("<div class='mock-row'><span class='mock-row-title'>deploy to the demo server</span><span class='mock-toggle'>✓</span></div>")
+    b.raw("</div></div></div></div></div>")
+    b.raw("</section>")
+    b.raw("<section id='features' class='feature-grid' aria-label='features'>")
+    quick_card(mut b, "/todos", "check-square", "todos", "Server-rendered list with toggle, delete, and enhanced partial swaps.")
+    quick_card(mut b, "/login", "shield", "auth", "argon2id sessions, CSRF protection, and rate limits.")
+    quick_card(mut b, "/register", "database", "one binary", "Embedded migrations in a single static binary and one SQLite file.")
+    b.raw("</section>")
+    layout("", .None, csrf, flash, true, b.finish())
 }
 
-
-pub fn register_page(csrf: str, flash: Option<str>, error: Option<str>, email: str) -> http.SafeHtml {
-    auth_page("Create account", "/register", "Create account", "new-password", csrf, flash, error, email, "/login", "Already registered? Log in")
+/// Signed-in home (fondasi-rust home.html authed branch): greeting,
+/// real todo counts as stat cards, and a todos quick card.
+pub fn authed_home_page(user_email: str, csrf: str, flash: Option<str>, total: u64, open_count: u64) -> http.SafeHtml {
+    let b: http.HtmlBuf = http.HtmlBuf.new()
+    b.raw("<section class='page-section'>")
+    b.raw("<h1 class='page-title'>welcome back</h1>")
+    b.open("p", [("class", "page-desc")])
+    b.text("you are signed in as ")
+    b.text(user_email.clone())
+    b.text(" — pick up where you left off.")
+    b.close("p")
+    b.raw("<section class='stat-grid' aria-label='overview'>")
+    b.open("div", [("class", "stat-card")])
+    b.open("span", [("class", "stat-value")])
+    b.u64(total)
+    b.close("span")
+    b.open("span", [("class", "stat-label")])
+    b.text("todos")
+    b.close("span")
+    b.close("div")
+    b.open("div", [("class", "stat-card")])
+    b.open("span", [("class", "stat-value")])
+    b.u64(open_count)
+    b.close("span")
+    b.open("span", [("class", "stat-label")])
+    b.text("open")
+    b.close("span")
+    b.close("div")
+    b.open("div", [("class", "stat-card")])
+    b.open("span", [("class", "stat-value")])
+    b.u64(total - open_count)
+    b.close("span")
+    b.open("span", [("class", "stat-label")])
+    b.text("done")
+    b.close("span")
+    b.close("div")
+    b.raw("</section>")
+    b.raw("<div class='feature-grid'>")
+    quick_card(mut b, "/todos", "check-square", "todos", "capture, check off, repeat.")
+    b.open("div", [("class", "quick-card quick-static")])
+    b.raw("<span class='icon-chip'>")
+    b.raw(icon_svg("user"))
+    b.raw("</span>")
+    b.open("p", [("class", "quick-title")])
+    b.text("account")
+    b.close("p")
+    b.open("p", [("class", "quick-desc")])
+    b.text(user_email.clone())
+    b.close("p")
+    b.close("div")
+    b.raw("</div>")
+    b.raw("</section>")
+    app_layout("home", user_email, "home", csrf, flash, b.finish())
 }
 
-/// The swap region for HTMX/enhanced updates. The same fragment renders
-/// in the full page and answers enhanced POSTs, so the two can never drift.
+/// The swap region for enhanced updates. The same fragment renders
+/// in the full page and answers enhanced POSTs, so the two can
+/// never drift. Root keeps id="todo-list" for the JS swap.
 pub fn todo_list_fragment(todos: Vec<Todo>, csrf: str, error: Option<str>) -> http.SafeHtml {
     let b: http.HtmlBuf = http.HtmlBuf.new()
-    b.open("div", [("id", "todo-list"), ("class", "todo-list")])
-    error_banner(mut b, error)
-    if todos.len() == 0u64 {
-        b.open("p", [("class", "empty")])
-        b.text("No todos yet. Add your first one above.")
-        b.close("p")
+    b.open("div", [("id", "todo-list"), ("class", "todo-list-wrap")])
+    match error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
     }
-    for todo: Todo in todos {
-        let cls: str = if todo.done == 1i64 { "todo done" } else { "todo" }
-        b.open("div", [("class", cls)])
-        b.open("span", [("class", "todo-title")])
-        b.text(todo.title.clone())
-        b.close("span")
-        let toggle_label: str = if todo.done == 1i64 { "Reopen" } else { "Mark done" }
-        b.open("form", [("method", "post"), ("action", "/todos/${todo.id}/toggle"), ("data-enhance", ""), ("class", "inline-form")])
-        hidden_csrf(mut b, csrf)
-        b.open("button", [("type", "submit"), ("class", "btn")])
-        b.text(toggle_label)
-        b.close("button")
-        b.close("form")
-        b.open("form", [("method", "post"), ("action", "/todos/${todo.id}/delete"), ("data-enhance", ""), ("class", "inline-form")])
-        hidden_csrf(mut b, csrf)
-        b.open("button", [("type", "submit"), ("class", "btn btn-danger")])
-        b.text("Delete")
-        b.close("button")
-        b.close("form")
-        b.close("div")
+    if todos.len() == 0u64 {
+        b.raw("<div class='empty-state'><span class='empty-chip' aria-hidden='true'>○</span><p class='empty-title'>No tasks yet</p><p class='empty-desc'>add your first one above — it takes a second.</p></div>")
+    } else {
+        b.raw("<ul class='todo-list-ul'>")
+        for todo: Todo in todos {
+            let done: bool = todo.done == 1i64
+            let row_cls: str = if done { "todo-row is-done" } else { "todo-row" }
+            let mark_label: str = if done { "mark ${todo.title} as not done" } else { "mark ${todo.title} as done" }
+            let toggle_cls: str = if done { "todo-toggle is-done" } else { "todo-toggle" }
+            let pressed: str = if done { "true" } else { "false" }
+            b.open("li", [("class", row_cls)])
+            if done {
+                b.open("s", [("class", "todo-title")])
+                b.text(todo.title.clone())
+                b.close("s")
+            } else {
+                b.open("span", [("class", "todo-title")])
+                b.text(todo.title.clone())
+                b.close("span")
+            }
+            b.open("form", [("method", "post"), ("action", "/todos/${todo.id}/toggle"), ("data-enhance", ""), ("class", "inline-form todo-form")])
+            hidden_csrf(mut b, csrf)
+            b.open("button", [
+                ("type", "submit"),
+                ("class", toggle_cls),
+                ("title", mark_label.clone()),
+                ("aria-label", mark_label),
+                ("aria-pressed", pressed),
+            ])
+            if done {
+                b.raw(icon_svg("undo"))
+            } else {
+                b.text("✓")
+            }
+            b.close("button")
+            b.close("form")
+            b.open("form", [("method", "post"), ("action", "/todos/${todo.id}/delete"), ("data-enhance", ""), ("class", "inline-form todo-form")])
+            hidden_csrf(mut b, csrf)
+            b.open("button", [
+                ("type", "submit"),
+                ("class", "todo-delete"),
+                ("title", "delete ${todo.title}"),
+                ("aria-label", "delete ${todo.title}"),
+            ])
+            b.text("×")
+            b.close("button")
+            b.close("form")
+            b.close("li")
+        }
+        b.raw("</ul>")
     }
     b.close("div")
     b.finish()
 }
 
-
 pub fn todos_page(user_email: str, csrf: str, flash: Option<str>, error: Option<str>, todos: Vec<Todo>) -> http.SafeHtml {
+    let open_count: u64 = open_todo_count(todos.view_of())
     let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
     let b: http.HtmlBuf = http.HtmlBuf.new()
-    b.open("h1", [])
-    b.text("Todos")
+    b.raw("<section class='page-section'>")
+    b.raw("<div class='page-head'><div>")
+    b.open("h1", [("class", "page-title")])
+    b.text("todos")
     b.close("h1")
-    error_banner(mut b, error)
-    b.open("form", [("method", "post"), ("action", "/todos"), ("id", "create-form"), ("data-enhance", ""), ("class", "card inline-card")])
+    b.open("p", [("class", "page-desc")])
+    b.text("capture it, check it off.")
+    if open_count > 0u64 {
+        b.text(" ${open_count} open.")
+    }
+    b.close("p")
+    b.raw("</div></div>")
+    match error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    b.open("form", [("method", "post"), ("action", "/todos"), ("id", "create-form"), ("data-enhance", ""), ("class", "composer")])
     hidden_csrf(mut b, csrf)
+    b.raw("<div class='composer-row'>")
+    b.open("label", [("class", "sr-only"), ("for", "todo-title")])
+    b.text("new task")
+    b.close("label")
     b.void_elem("input", [
+        ("id", "todo-title"),
+        ("class", "composer-input"),
         ("type", "text"),
         ("name", "title"),
-        ("placeholder", "What needs doing?"),
-        ("maxlength", "200"),
+        ("placeholder", "new task… press enter to add"),
         ("required", ""),
+        ("maxlength", "200"),
         ("autocomplete", "off"),
     ])
-    b.open("button", [("type", "submit"), ("class", "btn btn-primary")])
-    b.text("Add")
+    b.open("button", [("type", "submit"), ("class", "btn btn-primary composer-btn")])
+    b.raw("<span aria-hidden='true'>+</span>")
+    b.text("add")
     b.close("button")
-    b.close("form")
+    b.raw("</div></form>")
+    b.raw("<div class='todo-list-region' aria-live='polite'>")
     b.safe(frag)
-    layout("Todos", .Some(user_email.clone()), csrf, flash, b.finish())
+    b.raw("</div>")
+    b.raw("</section>")
+    app_layout("todos", user_email, "todos", csrf, flash, b.finish())
+}
+
+pub fn error_page(code: str, detail: str, user_email: Option<str>, csrf: str, flash: Option<str>) -> http.SafeHtml {
+    let b: http.HtmlBuf = http.HtmlBuf.new()
+    b.raw("<div class='error-stack'>")
+    b.open("div", [("class", "error-chip"), ("aria-hidden", "true")])
+    b.text(code.clone())
+    b.close("div")
+    b.open("h1", [("class", "error-title")])
+    b.text(detail)
+    b.close("h1")
+    b.open("p", [("class", "error-desc")])
+    b.text("something went wrong with that request. try again or head back home.")
+    b.close("p")
+    b.raw("<div class='error-action'><a href='/' class='btn btn-primary btn-full'>back home</a></div>")
+    b.raw("</div>")
+    layout(code, user_email, csrf, flash, false, b.finish())
 }

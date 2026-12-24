@@ -6,8 +6,20 @@ namespace fondasi_blood
 
 pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
     let (csrf, set_cookie) = ensure_csrf(req)
-    let page: http.SafeHtml = home_page(email_of(current_user(req)?), csrf.clone(), read_flash(req))
+    let page: http.SafeHtml = match current_user(req)? {
+        .Some(user) => {
+            let todos: Vec<Todo> = list_todos(user.id)?
+            let total: u64 = todos.len()
+            let open: u64 = open_todo_count(todos.view_of())
+            authed_home_page(user.email.clone(), csrf.clone(), read_flash(req), total, open)
+        }
+        .None => home_page(csrf.clone(), read_flash(req)),
+    }
     with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+}
+
+pub fn favicon_route() -> http.Response {
+    http.Response.text(200u16, FAVICON_SVG.clone()).with_content_type("image/svg+xml")
 }
 
 pub fn health_route() -> http.Response {

@@ -32,3 +32,12 @@ pub fn delete_todo(id: i64, user_id: i64) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM todos WHERE id = $id AND user_id = $user_id".exec()?
 }
 
+/// How many of these todos are still open (for page headers/stats).
+pub fn open_todo_count(todos: [Todo]) -> u64 {
+    let n: u64 = 0u64
+    for todo: Todo in todos {
+        if todo.done == 0i64 { n = n + 1u64 }
+    }
+    n
+}
+

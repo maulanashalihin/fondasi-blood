@@ -143,8 +143,8 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   ├── headers.blood     security response headers
 │   └── form.blood        form parsing + partial-request detection
 ├── templates/
-│   ├── layout.blood      layout shell + home + error page
-│   └── pages.blood       auth/todos pages + list fragment (HtmlBuf → SafeHtml)
+│   ├── layout.blood      guest/auth/app shells + brand mark + icons
+│   └── pages.blood       home, auth pages, todos page/fragment, error (HtmlBuf → SafeHtml)
 └── app_tests.blood http.call end-to-end suite
 justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
@@ -166,7 +166,8 @@ Same steps every time (example: posts):
    `@derive(sql.Row)` structs. One function per query,
    owner-scoping in SQL.
 3. **Page**: fragment/page functions in `src/templates/pages.blood`
-   built on `layout(...)` (in `src/templates/layout.blood`). User
+   built on the shell for the audience (`layout` guest,
+   `auth_layout`, `app_layout` in `src/templates/layout.blood`). User
    data only via `b.text`/`b.attr`; POST forms need the hidden
    `csrf_token` field (see `hidden_csrf`). Shape checks for fields
    being added go in `src/validate.blood`.

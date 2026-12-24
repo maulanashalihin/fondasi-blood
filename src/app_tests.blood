@@ -71,6 +71,10 @@ test "home, health and static assets respond" {
         assert body_text(css).contains("--background")
         assert body_text(css).contains("--primary")
         assert body_text(css).contains(".dark")
+
+        let favicon: http.Response = http.call(http.Method.Get, "/favicon.svg")
+        assert favicon.status == 200u16
+        assert body_text(favicon).contains("<svg")
     }
 }
 
@@ -101,20 +105,20 @@ test "register → todos CRUD → logout over HTTP" {
         assert list.status == 200u16
         let list_body: str = body_text(list)
         assert list_body.contains("Buy milk")
-        assert list_body.contains("Mark done")
+        assert list_body.contains("as done")
 
         // Enhanced toggle returns just the fragment, marked done.
         let tog: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
         assert tog.status == 200u16
         let tog_body: str = body_text(tog)
-        assert tog_body.contains("todo done")
-        assert tog_body.contains("Reopen")
+        assert tog_body.contains("is-done")
+        assert tog_body.contains("as not done")
         assert !tog_body.contains("<!doctype")
 
         // Enhanced delete empties the list.
         let del: http.Response = http.call(http.Method.Post, "/todos/1/delete", cookie_headers(token.clone(), true), "")
         assert del.status == 200u16
-        assert body_text(del).contains("No todos yet")
+        assert body_text(del).contains("No tasks yet")
 
         // Another user's id is a 404, not a leak.
         let other: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
@@ -138,7 +142,7 @@ test "login rejects wrong password and accepts the right one" {
 
         let bad: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=wrongwrong")
         assert bad.status == 401u16
-        assert body_text(bad).contains("Invalid email or password")
+        assert body_text(bad).contains("invalid email or password")
 
         let ghost: http.Response = http.call(http.Method.Post, "/login", "", "email=nobody@example.com&password=hunter2hunter2")
         assert ghost.status == 401u16

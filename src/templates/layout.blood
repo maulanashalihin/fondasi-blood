@@ -1,24 +1,13 @@
-/// The one layout shell every page renders through (fondasi-rust's
-/// layout.html): head (incl. the pre-paint theme boot), auth-aware
-/// nav, flash banner. Swapping this file re-skins the whole app.
+/// Layout shells (fondasi-rust's layout.html, translated to builder
+/// functions). Three shells, never shared across audiences:
+///   guest  — marketing header, wide container (home, errors)
+///   auth   — no header, centered card, corner theme toggle (login/register)
+///   app    — authed sidebar shell (desktop sidebar, mobile drawer)
+/// Pages render through exactly one of them; nav stays auth-aware
+/// and flash/CSRF meta survive every swap.
 namespace fondasi_blood
 
-fn hidden_csrf(mut b: http.HtmlBuf, csrf: str) {
-    b.void_elem("input", [("type", "hidden"), ("name", "csrf_token"), ("value", csrf.clone())])
-}
-
-
-fn logout_form(mut b: http.HtmlBuf, csrf: str) {
-    b.open("form", [("method", "post"), ("action", "/logout"), ("class", "inline-form")])
-    hidden_csrf(mut b, csrf)
-    b.open("button", [("type", "submit"), ("class", "btn btn-ghost")])
-    b.text("Log out")
-    b.close("button")
-    b.close("form")
-}
-
-
-pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>, body: http.SafeHtml) -> http.SafeHtml {
+fn head_block(title: str, csrf: str) -> http.HtmlBuf {
     let b: http.HtmlBuf = http.HtmlBuf.new()
     b.raw("<!doctype html><html lang=\"en\"><head>")
     b.void_elem("meta", [("charset", "utf-8")])
@@ -26,36 +15,93 @@ pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>
     b.void_elem("meta", [("name", "csrf-token"), ("content", csrf.clone())])
     b.open("title", [])
     b.text(title)
+    if title.len() > 0u64 {
+        b.text(" — fondasi-blood")
+    }
     b.close("title")
+    b.void_elem("link", [("rel", "icon"), ("type", "image/svg+xml"), ("href", "/static/favicon.svg")])
     b.void_elem("link", [("rel", "stylesheet"), ("href", "/static/app.css")])
     // Pre-paint theme boot (the one inline script; CSP allows it).
-    // Same semantics as fondasi-rust's theme.js: the stored
-    // fondasi-theme value wins, else the OS prefers-color-scheme;
-    // sets the .dark class the beUI tokens flip under.
+    // Same semantics as fondasi-rust's theme.js: stored fondasi-theme
+    // wins, else OS prefers-color-scheme; sets the .dark class the
+    // beUI tokens flip under.
     b.raw("<script>try{var m=localStorage.getItem('fondasi-theme');if(m!=='dark'&&m!=='light'){m=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.classList.toggle('dark',m==='dark');document.documentElement.style.colorScheme=m;}catch(e){}</script>")
     // HtmlBuf.open refuses script/style tags by design; script tags
     // go through raw() (markup this program wrote itself).
     b.raw("<script src=\"/static/app.js\" defer></script>")
-    b.raw("</head><body>")
-    b.raw("<header class=\"site-header\"><nav class=\"nav\">")
-    b.raw("<a class=\"brand\" href=\"/\">fondasi-blood</a>")
-    match user_email.clone() {
-        .Some(email) => {
-            b.open("span", [("class", "user-email")])
-            b.text(email)
-            b.close("span")
-            b.raw("<a href=\"/todos\">Todos</a>")
-            logout_form(mut b, csrf)
-        }
-        .None => {
-            b.raw("<a href=\"/login\">Log in</a>")
-            b.raw("<a href=\"/register\">Register</a>")
-        }
+    b.raw("</head>")
+    b
+}
+
+/// The fondasi brand mark (fondasi-rust _brand_mark.html, values
+/// verbatim): fixed dark tile in both modes, white F, Rust-orange slab.
+pub fn brand_mark_svg(size: u64) -> str {
+    "<svg class='brand-mark' width='${size}' height='${size}' viewBox='0 0 32 32' aria-hidden='true'><rect width='32' height='32' rx='8' fill='#171717' stroke='var(--border-strong)' stroke-width='1'></rect><path d='M12.8 20V8h9.7' fill='none' stroke='#FAFAFA' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'></path><path d='M12.8 13.6h7.4' fill='none' stroke='#FAFAFA' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'></path><path d='M8.6 25.2h14.8' fill='none' stroke='#F46623' stroke-width='3.2' stroke-linecap='round'></path></svg>"
+}
+
+/// Stroke icons (24 viewBox, currentColor), copied from the fondasi-rust
+/// templates' inline SVGs. Unknown names render nothing.
+pub fn icon_svg(name: str) -> str {
+    match name {
+        "home" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z'/></svg>",
+        "check-square" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='18' height='18' rx='4'></rect><path d='m8.5 12.5 2.5 2.5 5-5.5'/></svg>",
+        "shield" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z'></path><path d='m9 12 2 2 4-4.5'/></svg>",
+        "database" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><ellipse cx='12' cy='5' rx='8' ry='3'></ellipse><path d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5'></path><path d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/></svg>",
+        "user" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9'></circle><path d='M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'></path><path d='M5.8 19.5c1.3-2 3.6-3.1 6.2-3.1s4.9 1.1 6.2 3.1'></path></svg>",
+        "arrow-right" => "<svg class='icon icon-arrow' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12h14'></path><path d='m13 6 6 6-6 6'/></svg>",
+        "arrow-up-right" => "<svg class='icon icon-xs' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M7 17 17 7'></path><path d='M8 7h9v9'/></svg>",
+        "download" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3v12'></path><path d='m7 11 5 5 5-5'></path><path d='M4 21h16'></path></svg>",
+        "lock" => "<svg class='icon icon-xs' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='11' width='16' height='10' rx='2'></rect><path d='M8 11V7a4 4 0 0 1 8 0v4'></path></svg>",
+        "undo" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 14 4 9l5-5'></path><path d='M4 9h10a6 6 0 0 1 0 12h-3'/></svg>",
+        "alert" => "<svg class='icon icon-alert' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.75' aria-hidden='true'><circle cx='8' cy='8' r='6.25'/><path stroke-linecap='round' d='M8 5v3.5'/><circle cx='8' cy='11.25' r='0.9' fill='currentColor' stroke='none'/></svg>",
+        "moon" => "<svg class='icon icon-moon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'><path stroke-linecap='round' stroke-linejoin='round' d='M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 12 21.75a9.753 9.753 0 0 0 9.752-6.748Z'/></svg>",
+        "sun" => "<svg class='icon icon-sun' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'><path stroke-linecap='round' stroke-linejoin='round' d='M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591-1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z'/></svg>",
+        "menu" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M4 7h16M4 12h16M4 17h16'/></svg>",
+        "x" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6 6 18'/></svg>",
+        "logout" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'></path><polyline points='16 17 11 12 16 7'></polyline><line x1='21' x2='9' y1='12' y2='12'></line></svg>",
+        _ => "",
     }
-    b.open("button", [("type", "button"), ("id", "theme-toggle"), ("class", "btn btn-ghost")])
-    b.text("Theme")
+}
+
+fn brand_lockup(mut b: http.HtmlBuf, size: u64, word_class: str) {
+    b.raw("<a href='/' class='brand-lockup' aria-label='fondasi-blood home'>")
+    b.raw(brand_mark_svg(size))
+    b.open("span", [("class", word_class.clone())])
+    b.text("fondasi-blood")
+    b.close("span")
+    b.raw("</a>")
+}
+
+fn theme_toggle(mut b: http.HtmlBuf) {
+    b.open("button", [
+        ("type", "button"),
+        ("id", "theme-toggle"),
+        ("class", "icon-btn theme-toggle"),
+        ("title", "toggle dark mode"),
+        ("aria-label", "toggle dark mode"),
+    ])
+    b.raw(icon_svg("moon"))
+    b.raw(icon_svg("sun"))
     b.close("button")
-    b.raw("</nav></header><main class=\"container\">")
+}
+
+fn hidden_csrf(mut b: http.HtmlBuf, csrf: str) {
+    b.void_elem("input", [("type", "hidden"), ("name", "csrf_token"), ("value", csrf.clone())])
+}
+
+fn logout_form(mut b: http.HtmlBuf, csrf: str, css_class: str, with_icon: bool) {
+    b.open("form", [("method", "post"), ("action", "/logout"), ("class", "inline-form")])
+    hidden_csrf(mut b, csrf)
+    b.open("button", [("type", "submit"), ("class", css_class.clone())])
+    if with_icon {
+        b.raw(icon_svg("logout"))
+    }
+    b.text("log out")
+    b.close("button")
+    b.close("form")
+}
+
+fn flash_banner(mut b: http.HtmlBuf, flash: Option<str>) {
     match flash {
         .Some(msg) => {
             b.open("div", [("class", "flash"), ("role", "status")])
@@ -64,41 +110,160 @@ pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>
         }
         .None => {}
     }
+}
+
+fn skip_link(mut b: http.HtmlBuf) {
+    b.raw("<a href='#main' class='skip-link'>skip to content</a>")
+}
+
+/// Guest shell: marketing header (wide), used by the landing page and
+/// error pages. `wide` picks the max-w-6xl landing container.
+pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>, wide: bool, body: http.SafeHtml) -> http.SafeHtml {
+    let b: http.HtmlBuf = head_block(title, csrf)
+    b.raw("<body class='guest-body'>")
+    skip_link(mut b)
+    b.raw("<header class='marketing-header'><div class='marketing-bar'>")
+    brand_lockup(mut b, 32u64, "brand-word-lg")
+    b.raw("<nav class='guest-nav' aria-label='Primary'><a href='/todos'>todos</a><a href='/#features'>features</a></nav>")
+    b.raw("<div class='marketing-actions'>")
+    theme_toggle(mut b)
+    match user_email.clone() {
+        .Some(_) => {
+            b.raw("<a class='marketing-link' href='/todos'>todos</a>")
+            logout_form(mut b, csrf, "btn btn-ghost", false)
+        }
+        .None => {
+            b.raw("<a class='marketing-link' href='/login'>log in</a>")
+            b.raw("<a class='btn btn-primary marketing-cta' href='/register'>get started</a>")
+        }
+    }
+    b.raw("</div></div></header>")
+    if wide {
+        b.raw("<main id='main' class='container-wide'>")
+    } else {
+        b.raw("<main id='main' class='container'>")
+    }
+    flash_banner(mut b, flash)
     b.safe(body)
-    b.raw("</main><footer class=\"site-footer\">fondasi-blood — one static binary, one SQLite file.</footer>")
+    b.raw("</main>")
+    b.raw("<footer class='site-footer'>fondasi-blood — one static binary, one SQLite file.</footer>")
     b.raw("</body></html>")
     b.finish()
 }
 
-
-pub fn home_page(user_email: Option<str>, csrf: str, flash: Option<str>) -> http.SafeHtml {
-    let b: http.HtmlBuf = http.HtmlBuf.new()
-    b.open("h1", [])
-    b.text("A boring starter that works.")
-    b.close("h1")
-    b.open("p", [("class", "lede")])
-    b.text("fondasi-blood is a production-shaped Blood web starter: auth, DB sessions, SQLite migrations, security headers and tests wired end to end — in one static binary.")
-    b.close("p")
-    match user_email.clone() {
-        .Some(_) => {
-            b.raw("<p><a class=\"btn btn-primary\" href=\"/todos\">Open your todos</a></p>")
-        }
-        .None => {
-            b.raw("<p><a class=\"btn btn-primary\" href=\"/register\">Create an account</a> <a class=\"btn\" href=\"/login\">Log in</a></p>")
-        }
-    }
-    layout("fondasi-blood", user_email, csrf, flash, b.finish())
+fn initial_of(email: str) -> str {
+    let eb: [u8] = email
+    if eb.len() == 0u64 { return "?" }
+    let code: u32 = eb[0].to_u32()
+    if code >= 97u32 && code <= 122u32 { code = code - 32u32 }
+    let out: str = ""
+    out.push_char(std.text.Char(code))
+    out
 }
 
+fn sb_link(mut b: http.HtmlBuf, href: str, icon: str, label: str, active: bool) {
+    let cls: str = if active { "sb-link active" } else { "sb-link" }
+    b.open("a", [("href", href.clone()), ("class", cls)])
+    b.raw(icon_svg(icon))
+    b.open("span", [("class", "sb-link-label")])
+    b.text(label)
+    b.close("span")
+    b.close("a")
+}
 
-pub fn error_page(title: str, detail: str, user_email: Option<str>, csrf: str, flash: Option<str>) -> http.SafeHtml {
-    let b: http.HtmlBuf = http.HtmlBuf.new()
-    b.open("h1", [])
-    b.text(title)
-    b.close("h1")
-    b.open("p", [])
-    b.text(detail)
-    b.close("p")
-    b.raw("<p><a href=\"/\">Back home</a></p>")
-    layout(title, user_email, csrf, flash, b.finish())
+fn sidebar_content(mut b: http.HtmlBuf, user_email: str, csrf: str, active: str) {
+    b.raw("<div class='sb-top'>")
+    brand_lockup(mut b, 28u64, "brand-word")
+    b.raw("</div>")
+    b.raw("<p class='sb-label'>menu</p>")
+    b.raw("<nav class='sb-nav' aria-label='Sidebar'>")
+    sb_link(mut b, "/", "home", "home", active == "home")
+    sb_link(mut b, "/todos", "check-square", "todos", active == "todos")
+    b.raw("</nav>")
+    b.raw("<div class='sb-footer'>")
+    b.raw("<div class='sb-user'>")
+    b.open("span", [("class", "avatar"), ("aria-hidden", "true")])
+    b.text(initial_of(user_email.clone()))
+    b.close("span")
+    b.raw("<span class='sb-user-meta'><span class='sb-user-email'>")
+    b.text(user_email)
+    b.raw("</span></span></div>")
+    logout_form(mut b, csrf, "sb-logout", true)
+    b.raw("</div>")
+}
+
+/// Authed shell: fixed sidebar on desktop, drawer + sticky topbar on
+/// mobile (fondasi-rust's _sidebar/_drawer/_authed_header, simplified:
+/// no rail collapse or account dropdown yet).
+pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Option<str>, body: http.SafeHtml) -> http.SafeHtml {
+    let b: http.HtmlBuf = head_block(title, csrf)
+    b.raw("<body class='app-body'>")
+    skip_link(mut b)
+    b.raw("<aside class='sidebar' aria-label='Sidebar'>")
+    sidebar_content(mut b, user_email.clone(), csrf, active.clone())
+    b.raw("</aside>")
+    b.raw("<div class='drawer-backdrop' id='drawer-backdrop' aria-hidden='true'></div>")
+    b.raw("<aside class='drawer' role='dialog' aria-modal='true' aria-label='Menu'>")
+    b.raw("<div class='drawer-head'>")
+    brand_lockup(mut b, 28u64, "brand-word")
+    b.open("button", [("type", "button"), ("id", "drawer-close"), ("class", "icon-btn"), ("aria-label", "close menu")])
+    b.raw(icon_svg("x"))
+    b.close("button")
+    b.raw("</div>")
+    b.raw("<nav class='sb-nav' aria-label='Menu'>")
+    sb_link(mut b, "/", "home", "home", active.clone() == "home")
+    sb_link(mut b, "/todos", "check-square", "todos", active.clone() == "todos")
+    b.raw("</nav>")
+    b.raw("<div class='drawer-footer'>")
+    b.raw("<div class='sb-user'>")
+    b.open("span", [("class", "avatar"), ("aria-hidden", "true")])
+    b.text(initial_of(user_email.clone()))
+    b.close("span")
+    b.raw("<span class='sb-user-meta'><span class='sb-user-email'>")
+    b.text(user_email.clone())
+    b.raw("</span></span></div>")
+    logout_form(mut b, csrf, "sb-logout", false)
+    b.raw("</div>")
+    b.raw("</aside>")
+    b.raw("<div class='app-content'>")
+    b.raw("<header class='topbar'><div class='topbar-inner'>")
+    b.open("button", [("type", "button"), ("id", "menu-toggle"), ("class", "icon-btn menu-btn"), ("aria-label", "open menu")])
+    b.raw(icon_svg("menu"))
+    b.close("button")
+    b.raw("<span class='topbar-brand'>")
+    brand_lockup(mut b, 28u64, "brand-word")
+    b.raw("</span>")
+    b.open("span", [("class", "topbar-label")])
+    if active == "todos" { b.text("todos") } else { b.text("home") }
+    b.close("span")
+    b.raw("<span class='topbar-spacer'></span>")
+    theme_toggle(mut b)
+    b.raw("</div></header>")
+    b.raw("<main id='main' class='main-inner'>")
+    flash_banner(mut b, flash)
+    b.safe(body)
+    b.raw("</main></div>")
+    b.raw("</body></html>")
+    b.finish()
+}
+
+/// Auth shell: no header, theme toggle in the corner, centered card.
+/// `card_body` is the card's inner content (brand row, title, form);
+/// `below_body` renders under the card (the switch-account link).
+pub fn auth_layout(head_title: str, csrf: str, flash: Option<str>, card_body: http.SafeHtml, below_body: http.SafeHtml) -> http.SafeHtml {
+    let b: http.HtmlBuf = head_block(head_title, csrf)
+    b.raw("<body class='auth-body'>")
+    skip_link(mut b)
+    b.raw("<div class='auth-corner'>")
+    theme_toggle(mut b)
+    b.raw("</div>")
+    b.raw("<main id='main' class='auth-main'><div class='auth-wrap'>")
+    flash_banner(mut b, flash)
+    b.raw("<div class='auth-card'>")
+    b.safe(card_body)
+    b.raw("</div>")
+    b.safe(below_body)
+    b.raw("</div></main>")
+    b.raw("</body></html>")
+    b.finish()
 }
