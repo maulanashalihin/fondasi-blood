@@ -1,6 +1,6 @@
-/// Sessions and credential shape checks: token generation/hashing,
-/// opening and resolving a login session, email/password validation.
-/// The SQL lives in `src/db/users.blood` and `src/db/sessions.blood`.
+/// Sessions: token generation/hashing, opening and resolving a login
+/// session. (Credential shape checks live in `src/validate.blood`;
+/// the SQL lives in `src/db/users.blood` and `src/db/sessions.blood`.)
 namespace fondasi_blood
 
 /// 30 days, in milliseconds.
@@ -19,24 +19,6 @@ pub fn gen_token() -> Option<str> needs { std.sys.Random } {
 /// database does not hand out live sessions.
 pub fn hash_token(token: str) -> str {
     std.enc.hex_32(std.crypto.sha256(token))
-}
-
-pub fn valid_email(email: str) -> bool {
-    let eb: [u8] = email
-    if eb.len() < 3u64 || eb.len() > 254u64 { return false }
-    let .Some(at) = index_of_str(email, "@") else { return false }
-    if at == 0u64 || at + 1u64 >= eb.len() { return false }
-    let i: u64 = 0u64
-    while i < eb.len() {
-        let c: u8 = eb[i]
-        if c <= 32u8 || c == 127u8 { return false }
-        i = i + 1u64
-    }
-    true
-}
-
-pub fn valid_password(password: str) -> bool {
-    password.len() >= 8u64 && password.len() <= 256u64
 }
 
 /// The logged-in user for this request, from the session cookie.

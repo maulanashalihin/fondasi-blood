@@ -1,10 +1,10 @@
 /// Composition root: the one `http.App` layer. It registers route ids
-/// and switches to the domain handler in `src/routes/` named by the
+/// and switches to the domain handler in `src/handler/` named by the
 /// URL's first segment — nothing else lives here:
 ///
-///   /            routes/home.blood    /todos*      routes/todos.blood
-///   /login       routes/auth.blood    /register    routes/auth.blood
-///   /health      routes/home.blood    /static/*    routes/home.blood
+///   /            handler/home.blood    /todos*      handler/todos.blood
+///   /login       handler/auth.blood    /register    handler/auth.blood
+///   /health      handler/home.blood    /static/*    handler/home.blood
 ///
 /// Cross-cutting concerns run in a fixed order: unmatched → auth rate
 /// limit → CSRF (top of dispatch) → handler → flash clear → security

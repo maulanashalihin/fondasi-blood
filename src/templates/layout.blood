@@ -1,0 +1,100 @@
+/// The one layout shell every page renders through (fondasi-rust's
+/// layout.html): head (incl. the pre-paint theme boot), auth-aware
+/// nav, flash banner. Swapping this file re-skins the whole app.
+namespace fondasi_blood
+
+fn hidden_csrf(mut b: http.HtmlBuf, csrf: str) {
+    b.void_elem("input", [("type", "hidden"), ("name", "csrf_token"), ("value", csrf.clone())])
+}
+
+
+fn logout_form(mut b: http.HtmlBuf, csrf: str) {
+    b.open("form", [("method", "post"), ("action", "/logout"), ("class", "inline-form")])
+    hidden_csrf(mut b, csrf)
+    b.open("button", [("type", "submit"), ("class", "btn btn-ghost")])
+    b.text("Log out")
+    b.close("button")
+    b.close("form")
+}
+
+
+pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>, body: http.SafeHtml) -> http.SafeHtml {
+    let b: http.HtmlBuf = http.HtmlBuf.new()
+    b.raw("<!doctype html><html lang=\"en\"><head>")
+    b.void_elem("meta", [("charset", "utf-8")])
+    b.void_elem("meta", [("name", "viewport"), ("content", "width=device-width, initial-scale=1")])
+    b.void_elem("meta", [("name", "csrf-token"), ("content", csrf.clone())])
+    b.open("title", [])
+    b.text(title)
+    b.close("title")
+    b.void_elem("link", [("rel", "stylesheet"), ("href", "/static/app.css")])
+    // Pre-paint theme boot (the one inline script; CSP allows it).
+    b.raw("<script>try{var t=localStorage.getItem('fondasi-theme');if(t){document.documentElement.dataset.theme=t;}}catch(e){}</script>")
+    b.open("script", [("src", "/static/app.js"), ("defer", "")])
+    b.close("script")
+    b.raw("</head><body>")
+    b.raw("<header class=\"site-header\"><nav class=\"nav\">")
+    b.raw("<a class=\"brand\" href=\"/\">fondasi-blood</a>")
+    match user_email.clone() {
+        .Some(email) => {
+            b.open("span", [("class", "user-email")])
+            b.text(email)
+            b.close("span")
+            b.raw("<a href=\"/todos\">Todos</a>")
+            logout_form(mut b, csrf)
+        }
+        .None => {
+            b.raw("<a href=\"/login\">Log in</a>")
+            b.raw("<a href=\"/register\">Register</a>")
+        }
+    }
+    b.open("button", [("type", "button"), ("id", "theme-toggle"), ("class", "btn btn-ghost")])
+    b.text("Theme")
+    b.close("button")
+    b.raw("</nav></header><main class=\"container\">")
+    match flash {
+        .Some(msg) => {
+            b.open("div", [("class", "flash"), ("role", "status")])
+            b.text(msg)
+            b.close("div")
+        }
+        .None => {}
+    }
+    b.safe(body)
+    b.raw("</main><footer class=\"site-footer\">fondasi-blood — one static binary, one SQLite file.</footer>")
+    b.raw("</body></html>")
+    b.finish()
+}
+
+
+pub fn home_page(user_email: Option<str>, csrf: str, flash: Option<str>) -> http.SafeHtml {
+    let b: http.HtmlBuf = http.HtmlBuf.new()
+    b.open("h1", [])
+    b.text("A boring starter that works.")
+    b.close("h1")
+    b.open("p", [("class", "lede")])
+    b.text("fondasi-blood is a production-shaped Blood web starter: auth, DB sessions, SQLite migrations, security headers and tests wired end to end — in one static binary.")
+    b.close("p")
+    match user_email.clone() {
+        .Some(_) => {
+            b.raw("<p><a class=\"btn btn-primary\" href=\"/todos\">Open your todos</a></p>")
+        }
+        .None => {
+            b.raw("<p><a class=\"btn btn-primary\" href=\"/register\">Create an account</a> <a class=\"btn\" href=\"/login\">Log in</a></p>")
+        }
+    }
+    layout("fondasi-blood", user_email, csrf, flash, b.finish())
+}
+
+
+pub fn error_page(title: str, detail: str, user_email: Option<str>, csrf: str, flash: Option<str>) -> http.SafeHtml {
+    let b: http.HtmlBuf = http.HtmlBuf.new()
+    b.open("h1", [])
+    b.text(title)
+    b.close("h1")
+    b.open("p", [])
+    b.text(detail)
+    b.close("p")
+    b.raw("<p><a href=\"/\">Back home</a></p>")
+    layout(title, user_email, csrf, flash, b.finish())
+}

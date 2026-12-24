@@ -1,0 +1,36 @@
+/// Cookie helpers: formatting the Set-Cookie values this app sends
+/// (session, CSRF, flash), with Secure tied to prod. fondasi-rust
+/// keeps the equivalent in `src/cookies.rs` + middleware modules.
+namespace fondasi_blood
+
+pub const SESSION_COOKIE: str = "fondasi_session"
+
+fn cookie_options(cfg: Config, max_age: Option<u64>) -> http.CookieOptions {
+    http.CookieOptions { secure: cfg.is_prod(), max_age: max_age }
+}
+
+/// `Set-Cookie` value for a live cookie, or "" when the value is not a
+/// legal cookie value (callers then simply set nothing).
+pub fn cookie_header(cfg: Config, name: str, value: str, max_age: u64) -> str {
+    match http.Cookie.format(name, value, cookie_options(cfg, .Some(max_age))) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
+
+/// `Set-Cookie` value that deletes a cookie (empty value, Max-Age=0).
+pub fn clear_cookie_header(cfg: Config, name: str) -> str {
+    match http.Cookie.format(name, "", cookie_options(cfg, .Some(0u64))) {
+        .Some(v) => v,
+        .None => "${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+    }
+}
+
+
+pub fn with_cookie(move resp: http.Response, header_value: str) -> http.Response {
+    if header_value.len() == 0u64 {
+        resp
+    } else {
+        resp.with_added_header("Set-Cookie", header_value)
+    }
+}

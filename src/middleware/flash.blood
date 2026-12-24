@@ -1,0 +1,71 @@
+/// Read-once flash messages riding a short-lived cookie: set on the
+/// redirect, read and cleared by the next page render. Spaces are
+/// %20 so the value is always a legal cookie value.
+namespace fondasi_blood
+
+pub const FLASH_COOKIE: str = "fondasi_flash"
+
+/// Flash messages ride a short-lived cookie: set on the redirect, read
+/// and cleared by the next page render. Spaces are %20 so the value is
+/// always a legal cookie value.
+fn flash_encode(msg: str) -> str {
+    let mb: [u8] = msg
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < mb.len() {
+        let c: u8 = mb[i]
+        if c == 37u8 {
+            out.push("%25")
+        } else if c == 32u8 {
+            out.push("%20")
+        } else {
+            out.push(msg[i..i + 1u64].clone())
+        }
+        i = i + 1u64
+    }
+    out
+}
+
+
+fn flash_decode(value: str) -> str {
+    let vb: [u8] = value
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < vb.len() {
+        let hex: str = if vb[i] == 37u8 && i + 2u64 < vb.len() {
+            value[i + 1u64..i + 3u64].clone()
+        } else {
+            ""
+        }
+        if hex == "20" {
+            out.push(" ")
+            i = i + 3u64
+        } else if hex == "25" {
+            out.push("%")
+            i = i + 3u64
+        } else {
+            out.push(value[i..i + 1u64].clone())
+            i = i + 1u64
+        }
+    }
+    out
+}
+
+
+pub fn read_flash(req: http.Request) -> Option<str> {
+    let .Some(header) = req.header("Cookie") else { return .None }
+    match http.Cookie.get(header, FLASH_COOKIE) {
+        .Some(v) => if v.len() == 0u64 { .None } else { .Some(flash_decode(v)) },
+        .None => .None,
+    }
+}
+
+
+pub fn with_flash(cfg: Config, move resp: http.Response, msg: str) -> http.Response {
+    with_cookie(move resp, cookie_header(cfg, FLASH_COOKIE, flash_encode(msg), 60u64))
+}
+
+
+pub fn clear_flash(cfg: Config, move resp: http.Response) -> http.Response {
+    with_cookie(move resp, clear_cookie_header(cfg, FLASH_COOKIE))
+}

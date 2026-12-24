@@ -121,24 +121,32 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ├── main.blood      entry: load_config → Open(db) → init_db → serve
 ├── config.blood    env read once, validated, fail-fast
 ├── util.blood      now_ms, constant-time equality, substring search
-├── app.blood       FondasiApp layer: route registry + thin dispatch + rate limit
+├── validate.blood  form-shape checks (valid_email/password/title)
+├── assets.blood    APP_CSS / APP_JS embedded constants
+├── handler/
+│   ├── router.blood  FondasiApp layer: the single route registry + thin dispatch + auth rate limit
+│   ├── home.blood    / + /health + /static/*
+│   ├── auth.blood    /login, /register, /logout handlers
+│   └── todos.blood   /todos* handlers (page, create, toggle, delete)
 ├── db/
 │   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db()
 │   ├── users.blood       users SQL (find/create by email)
 │   ├── sessions.blood    sessions SQL (create/delete/resolve by token hash)
-│   └── todos.blood       todo SQL (owner-scoped) + title validation
+│   └── todos.blood       todo SQL (owner-scoped)
 ├── auth/
 │   ├── password.blood    argon2id hashing/verification (PHC string)
-│   └── session.blood     tokens, current_user, credential validation
-├── routes/
-│   ├── home.blood        / + /health + /static/*
-│   ├── auth.blood        /login, /register, /logout handlers
-│   └── todos.blood       /todos* handlers (page, create, toggle, delete)
-├── web/
-│   ├── security.blood    cookies, flash, CSRF, partial detection, headers
-│   ├── pages.blood       layout + every page/fragment (HtmlBuf → SafeHtml)
-│   └── assets.blood      APP_CSS / APP_JS embedded constants
+│   └── token.blood       token gen/hash, start/current session
+├── middleware/
+│   ├── cookies.blood     Set-Cookie formatting + cookie names
+│   ├── csrf.blood        double-submit CSRF token + check
+│   ├── flash.blood       one-shot flash cookie
+│   ├── headers.blood     security response headers
+│   └── form.blood        form parsing + partial-request detection
+├── templates/
+│   ├── layout.blood      layout shell + home + error page
+│   └── pages.blood       auth/todos pages + list fragment (HtmlBuf → SafeHtml)
 └── app_tests.blood http.call end-to-end suite
+justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
 prompts/            deploy-systemd.md, update-systemd.md
 ```
@@ -157,11 +165,14 @@ Same steps every time (example: posts):
    (`src/db/todos.blood` style) using `sql"..."` with
    `@derive(sql.Row)` structs. One function per query,
    owner-scoping in SQL.
-3. **Page**: fragment/page functions in `src/web/pages.blood` built on
-   `layout(...)`. User data only via `b.text`/`b.attr`; POST forms
-   need the hidden `csrf_token` field (see `hidden_csrf`).
-4. **Route**: add the handler in `src/routes/<domain>.blood`, an id
-   in `FondasiApp.routes`, and a dispatch arm in `src/app.blood`.
+3. **Page**: fragment/page functions in `src/templates/pages.blood`
+   built on `layout(...)` (in `src/templates/layout.blood`). User
+   data only via `b.text`/`b.attr`; POST forms need the hidden
+   `csrf_token` field (see `hidden_csrf`). Shape checks for fields
+   being added go in `src/validate.blood`.
+4. **Route**: add the handler in `src/handler/<domain>.blood`, an id
+   in `FondasiApp.routes`, and a dispatch arm in
+   `src/handler/router.blood`.
    GET renders the full page; enhanced
    POSTs return `todo_list_fragment`-style partials when
    `wants_partial(req)`.
@@ -186,7 +197,7 @@ Same steps every time (example: posts):
 
 No password reset/email, roles/admin, OAuth, file uploads, JSON API,
 Docker, or PostgreSQL variant. Each is a swap point behind the
-existing shapes (mail would slot in as a `src/web/security.blood`-style
+existing shapes (mail would slot in as a `src/middleware/`-style
 module; a PG template would reuse the worker-offload route plan).
 The boring core — config, migrations, sessions, headers, tests,
 dev/deploy lifecycle — is the part that should not be reinvented per

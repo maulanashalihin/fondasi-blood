@@ -18,16 +18,20 @@ code structurally consistent.
 
 1. **All sources live in `src/`** (`package.blood` declares
    `src: "src"`), one package/namespace (`fondasi_blood`) — folders
-   organize files for humans (`db/`, `auth/`, `routes/`, `web/`);
-   Blood modules are namespaces, so a file in a subfolder still
-   declares `namespace fondasi_blood`. Routes live in
-   `src/routes/<domain>.blood`, SQL in `src/db/<domain>.blood`,
-   auth mechanics in `src/auth/`, rendering in `src/web/`.
-   Composition (route registry + thin dispatch) is `src/app.blood`
-   only. New domain = `src/db/<domain>.blood` + `src/routes/<domain>.blood`
-   + page functions in `src/web/pages.blood` + one route id/arm in
-   `src/app.blood`. Never register routes anywhere else (the
-   `FondasiApp.routes` + `dispatch` pair is the single registry).
+   organize files for humans, mirroring fondasi-rust (`db/`,
+   `auth/`, `handler/`, `middleware/`, `templates/`); Blood modules
+   are namespaces, so a file in a subfolder still declares
+   `namespace fondasi_blood`. Handlers live in
+   `src/handler/<domain>.blood`, SQL in `src/db/<domain>.blood`,
+   auth mechanics in `src/auth/`, cross-cutting helpers in
+   `src/middleware/`, rendering in `src/templates/`. Composition
+   (the single route registry + thin dispatch) is
+   `src/handler/router.blood` only. New domain =
+   `src/db/<domain>.blood` + `src/handler/<domain>.blood` + page
+   functions in `src/templates/pages.blood` + checks in
+   `src/validate.blood` + one route id/arm in
+   `src/handler/router.blood`. Never register routes anywhere else
+   (the `FondasiApp.routes` + `dispatch` pair is the single registry).
 2. **All SQL lives in `src/db/`** as one typed function per query
    (see `src/db/todos.blood`), parameterized with `sql"$var"`.
    Owner-scoping (`AND user_id = $user_id`) belongs in SQL, not in
@@ -44,8 +48,9 @@ code structurally consistent.
    (`hidden_csrf` helper). CSRF is enforced only when
    `APP_ENV=prod`; tests run in dev — do not weaken the prod check
    to make a test pass.
-6. **Validation lives with the domain** (`valid_email`,
-   `valid_title`): shape first, then DB. Errors re-render the form
+6. **Validation lives in `src/validate.blood`** (`valid_email`,
+   `valid_password`, `valid_title` — fondasi's `validate.rs`):
+   shape first, then DB. Errors re-render the form
    (422) with the message banner and preserved input; enhanced
    (partial) posts return the fragment with the error banner inside
    it (200) — never a bare 4xx the UI cannot show.
@@ -64,7 +69,7 @@ code structurally consistent.
   `sha256(token)`. Logout deletes the row. Expiry checked in SQL
   (`expires_at > now`).
 - Unknown-email login still runs a full argon2id verify against
-  `DUMMY_HASH` (app.blood) — keep the timing uniform.
+  `DUMMY_HASH` (handler/router.blood) — keep the timing uniform.
 - Rate limit: 30 auth attempts/minute fixed window in
   `FondasiApp.handle` (atomics). It is global per process — a
   documented swap point, not a per-IP guarantee.

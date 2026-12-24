@@ -32,6 +32,3 @@ pub fn delete_todo(id: i64, user_id: i64) needs { sql.Db } fails { sql.Error } {
     let _ = sql"DELETE FROM todos WHERE id = $id AND user_id = $user_id".exec()?
 }
 
-pub fn valid_title(title: str) -> bool {
-    title.len() >= 1u64 && title.len() <= 200u64
-}

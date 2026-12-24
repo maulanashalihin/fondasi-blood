@@ -1,0 +1,35 @@
+/// Request-side helpers: parsing urlencoded form bodies and
+/// detecting enhanced (partial) requests.
+namespace fondasi_blood
+
+/// Does this request want just the list fragment? True for HTMX
+/// (`HX-Request`) and for the built-in no-dependency enhancer in
+/// `src/assets.blood`, which speaks the same header.
+pub fn wants_partial(req: http.Request) -> bool {
+    match req.header("HX-Request") {
+        .Some(v) => if v == "true" { return true },
+        .None => {}
+    }
+    match req.header("X-Requested-With") {
+        .Some(v) => v == "fetch",
+        .None => false,
+    }
+}
+
+
+/// Parsed `application/x-www-form-urlencoded` body (empty on bad UTF-8).
+pub fn form_pairs(req: http.Request) -> Vec<(str, str)> {
+    try {
+        http.Form.parse(std.bytes.to_str(req.body_bytes())?)
+    } catch {
+        std.Malformed { .. } => Vec.new(),
+    }
+}
+
+
+pub fn form_field(pairs: [(str, str)], key: str) -> str {
+    match http.Form.get_cloned(pairs, key) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
