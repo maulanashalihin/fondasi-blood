@@ -1,4 +1,5 @@
 .blood/
+.playwright-cli/
 .env
 data/
 *.db

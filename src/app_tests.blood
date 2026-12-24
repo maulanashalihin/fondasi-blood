@@ -58,7 +58,9 @@ test "home, health and static assets respond" {
     provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: all_migrations() }), FondasiApp(test_cfg()) } {
         let home: http.Response = http.call(http.Method.Get, "/")
         assert home.status == 200u16
-        assert body_text(home).contains("boring starter")
+        let home_body: str = body_text(home)
+        assert home_body.contains("boring starter")
+        assert home_body.contains("src=\"/static/app.js\"")
 
         let health: http.Response = http.call(http.Method.Get, "/health")
         assert health.status == 200u16
@@ -66,7 +68,9 @@ test "home, health and static assets respond" {
 
         let css: http.Response = http.call(http.Method.Get, "/static/app.css")
         assert css.status == 200u16
-        assert body_text(css).contains("--bg")
+        assert body_text(css).contains("--background")
+        assert body_text(css).contains("--primary")
+        assert body_text(css).contains(".dark")
     }
 }
 

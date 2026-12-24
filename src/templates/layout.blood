@@ -29,9 +29,13 @@ pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>
     b.close("title")
     b.void_elem("link", [("rel", "stylesheet"), ("href", "/static/app.css")])
     // Pre-paint theme boot (the one inline script; CSP allows it).
-    b.raw("<script>try{var t=localStorage.getItem('fondasi-theme');if(t){document.documentElement.dataset.theme=t;}}catch(e){}</script>")
-    b.open("script", [("src", "/static/app.js"), ("defer", "")])
-    b.close("script")
+    // Same semantics as fondasi-rust's theme.js: the stored
+    // fondasi-theme value wins, else the OS prefers-color-scheme;
+    // sets the .dark class the beUI tokens flip under.
+    b.raw("<script>try{var m=localStorage.getItem('fondasi-theme');if(m!=='dark'&&m!=='light'){m=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.classList.toggle('dark',m==='dark');document.documentElement.style.colorScheme=m;}catch(e){}</script>")
+    // HtmlBuf.open refuses script/style tags by design; script tags
+    // go through raw() (markup this program wrote itself).
+    b.raw("<script src=\"/static/app.js\" defer></script>")
     b.raw("</head><body>")
     b.raw("<header class=\"site-header\"><nav class=\"nav\">")
     b.raw("<a class=\"brand\" href=\"/\">fondasi-blood</a>")

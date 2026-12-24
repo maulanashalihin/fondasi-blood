@@ -97,5 +97,13 @@ code structurally consistent.
   let `blood check` guide you). Keep changes minimal; delete dead
   code instead of leaving shims.
 - No emojis in UI copy. No inline event handlers (CSP): behavior
-  lives in `assets.blood`'s `APP_JS`, styles in `APP_CSS` (beUI-style
-  token variables; use tokens, not palette literals).
+  lives in `assets.blood`'s `APP_JS`, styles in `APP_CSS`. Styles are
+  token-only: `APP_CSS` carries the beUI semantic token layer
+  (`--background`, `--foreground`, `--card`, `--primary`,
+  `--muted-foreground`, `--border`, `--destructive`, `--success`, …)
+  copied values-verbatim from fondasi-rust's
+  `web/assets/input.css`, flipping under `.dark` on `<html>` (boot
+  script + toggle in templates/layout.blood / APP_JS, same
+  `fondasi-theme` semantics as fondasi-rust's theme.js). Outside
+  the token definitions at the top of `APP_CSS`, never palette or
+  hex literals — reference `var(--…)` tokens.
