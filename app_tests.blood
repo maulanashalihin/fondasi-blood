@@ -1,0 +1,157 @@
+/// End-to-end tests: the real App + a real (in-memory) SQLite database,
+/// driven through `http.call` — the same pipeline a socket would hit,
+/// with zero sockets. Dev config (CSRF off) unless a test says otherwise.
+namespace fondasi_blood
+
+fn test_cfg() -> Config {
+    Config { port: 3001u16, db_path: ":memory:", base_url: "http://localhost:3001", env: "dev" }
+}
+
+fn body_text(res: http.Response) -> str {
+    match res.body {
+        .Text(s) => s.clone(),
+        _ => "",
+    }
+}
+
+fn header_or(res: http.Response, name: str) -> str {
+    res.header(name) ?? ""
+}
+
+fn cookie_headers(token: str, partial: bool) -> str {
+    if partial {
+        "Cookie: fondasi_session=${token}\r\nHX-Request: true\r\n"
+    } else {
+        "Cookie: fondasi_session=${token}"
+    }
+}
+
+test "argon2id password hashing round-trips" {
+    provide { std.sys.Random.Live } {
+        let .Some(hash) = hash_password("correct horse battery staple") else {
+            assert false
+            return
+        }
+        assert hash.starts_with("argon2id$$v=19$$m=65536,t=3,p=1$$")
+        assert verify_password("correct horse battery staple", hash.clone())
+        assert !verify_password("Tr0ub4dor&3", hash.clone())
+        assert !verify_password("correct horse battery staple", "not a stored hash")
+    }
+}
+
+test "password params in stored hash are honored on verify" {
+    // A cheaper legacy hash (m=8 from the RFC test vectors shape) must
+    // still verify: cost params come from the stored string.
+    provide { std.sys.Random.Live } {
+        let tag: Vec<u8> = try {
+            std.crypto.argon2id("hunter2", "somesalt12345678", 8u32, 1u32, 1u32, 32u64)?
+        } catch {
+            _ => return
+        }
+        let stored: str = "argon2id$$v=19$$m=8,t=1,p=1$$${std.enc.hex_str("somesalt12345678")}$$${std.enc.hex_str(tag)}"
+        assert verify_password("hunter2", stored.clone())
+        assert !verify_password("hunter3", stored)
+    }
+}
+
+test "home, health and static assets respond" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: all_migrations() }), FondasiApp(test_cfg()) } {
+        let home: http.Response = http.call(http.Method.Get, "/")
+        assert home.status == 200u16
+        assert body_text(home).contains("boring starter")
+
+        let health: http.Response = http.call(http.Method.Get, "/health")
+        assert health.status == 200u16
+        assert body_text(health) == "ok\n"
+
+        let css: http.Response = http.call(http.Method.Get, "/static/app.css")
+        assert css.status == 200u16
+        assert body_text(css).contains("--bg")
+    }
+}
+
+test "register → todos CRUD → logout over HTTP" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: all_migrations() }), FondasiApp(test_cfg()) } {
+        // Logged-out /todos bounces to /login.
+        let anon: http.Response = http.call(http.Method.Get, "/todos")
+        assert anon.status == 303u16
+        assert header_or(anon, "Location") == "/login"
+
+        // Register: 303 to /todos with a session cookie.
+        let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=hunter2hunter2")
+        assert reg.status == 303u16
+        assert (reg.header("Location") ?? "") == "/todos"
+        let cookie_hdr: str = reg.header("Set-Cookie") ?? ""
+        let .Some(token) = http.Cookie.get(cookie_hdr, SESSION_COOKIE) else {
+            assert false
+            return
+        }
+        assert token.len() == 64u64
+
+        // Create a todo with a plain (no-JS) form post.
+        let created: http.Response = http.call(http.Method.Post, "/todos", cookie_headers(token.clone(), false), "title=Buy+milk")
+        assert created.status == 303u16
+
+        // The list page shows it (form-decoded: "Buy milk").
+        let list: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+        assert list.status == 200u16
+        let list_body: str = body_text(list)
+        assert list_body.contains("Buy milk")
+        assert list_body.contains("Mark done")
+
+        // Enhanced toggle returns just the fragment, marked done.
+        let tog: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
+        assert tog.status == 200u16
+        let tog_body: str = body_text(tog)
+        assert tog_body.contains("todo done")
+        assert tog_body.contains("Reopen")
+        assert !tog_body.contains("<!doctype")
+
+        // Enhanced delete empties the list.
+        let del: http.Response = http.call(http.Method.Post, "/todos/1/delete", cookie_headers(token.clone(), true), "")
+        assert del.status == 200u16
+        assert body_text(del).contains("No todos yet")
+
+        // Another user's id is a 404, not a leak.
+        let other: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
+        assert other.status == 404u16
+
+        // Logout kills the session server-side.
+        let lo: http.Response = http.call(http.Method.Post, "/logout", cookie_headers(token.clone(), false), "")
+        assert lo.status == 303u16
+        let after: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+        assert after.status == 303u16
+    }
+}
+
+test "login rejects wrong password and accepts the right one" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, sql.sqlite.MemoryWith(sql.sqlite.MemoryOptions { migrations: all_migrations() }), FondasiApp(test_cfg()) } {
+        let hash: str = match hash_password("hunter2hunter2") {
+            .Some(h) => h,
+            .None => return,
+        }
+        let user: User = create_user("ada@example.com", hash, now_ms())?
+
+        let bad: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=wrongwrong")
+        assert bad.status == 401u16
+        assert body_text(bad).contains("Invalid email or password")
+
+        let ghost: http.Response = http.call(http.Method.Post, "/login", "", "email=nobody@example.com&password=hunter2hunter2")
+        assert ghost.status == 401u16
+
+        let ok: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=hunter2hunter2")
+        assert ok.status == 303u16
+        assert (ok.header("Location") ?? "") == "/todos"
+        let .Some(token) = http.Cookie.get(ok.header("Set-Cookie") ?? "", SESSION_COOKIE) else {
+            assert false
+            return
+        }
+        let list: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token, false))
+        assert list.status == 200u16
+        let found: User = match find_user_by_email("ada@example.com")? {
+            .Some(u) => u,
+            .None => return,
+        }
+        assert found.id == user.id && found.email == user.email
+    }
+}

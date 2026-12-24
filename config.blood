@@ -1,0 +1,72 @@
+/// Configuration, read once from the environment at startup (the one place
+/// that reads env vars) and validated fail-fast: every problem is printed
+/// and `load_config` returns `.None` instead of a half-valid config.
+namespace fondasi_blood
+
+@derive(Eq, Show)
+pub struct Config {
+    pub port: u16,
+    pub db_path: str,
+    pub base_url: str,
+    /// "dev" or "prod". prod enables CSRF checks and Secure cookies.
+    pub env: str,
+}
+
+pub fn Config.is_prod(cfg: Config) -> bool {
+    cfg.env == "prod"
+}
+
+fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty(name) {
+        .Some(v) => v,
+        .None => fallback.clone(),
+    }
+}
+
+/// Load and validate config. Prints one line per problem to stderr and
+/// returns `.None` when anything is wrong, so `main` can exit non-zero
+/// with the full list visible instead of a backtrace.
+pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
+    let problems: Vec<str> = Vec.new()
+
+    let port_raw: str = env_or("PORT", "3001")
+    let port: u16 = 0u16
+    try {
+        let parsed: u64 = std.num.parse_u64(port_raw)?
+        if parsed == 0u64 || parsed > 65535u64 {
+            problems.push("PORT must be between 1 and 65535")
+        } else {
+            port = parsed.to_u16()
+        }
+    } catch {
+        std.Malformed { .. } => problems.push("PORT must be a number"),
+        std.Overflow => problems.push("PORT must be between 1 and 65535"),
+    }
+
+    let env: str = env_or("APP_ENV", "dev")
+    if env != "dev" && env != "prod" {
+        problems.push("APP_ENV must be \"dev\" or \"prod\"")
+    }
+
+    let base_url: str = env_or("BASE_URL", "http://localhost:3001")
+    if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+        problems.push("BASE_URL must start with http:// or https://")
+    }
+    if env == "prod" && base_url.starts_with("http://localhost") {
+        problems.push("BASE_URL must not be localhost in prod")
+    }
+
+    if problems.len() == 0u64 {
+        .Some(Config {
+            port,
+            db_path: env_or("DB_PATH", "./data/app.db"),
+            base_url,
+            env,
+        })
+    } else {
+        for problem: str in problems {
+            std.sys.Stdio.eprintln("config: ${problem}")
+        }
+        .None
+    }
+}

@@ -1,0 +1,37 @@
+/// Todos — the example CRUD domain. Every query is owner-scoped in SQL,
+/// so another user's rows are a 404 by construction, never a check the
+/// handler can forget.
+namespace fondasi_blood
+
+@derive(sql.Row, Eq, Show)
+pub struct Todo {
+    id: i64,
+    user_id: i64,
+    title: str,
+    done: i64,
+    created_at: i64,
+}
+
+pub fn list_todos(user_id: i64) -> Vec<Todo> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, user_id, title, done, created_at FROM todos WHERE user_id = $user_id ORDER BY id".query_as<Todo>()?
+}
+
+pub fn find_todo(id: i64, user_id: i64) -> Option<Todo> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, user_id, title, done, created_at FROM todos WHERE id = $id AND user_id = $user_id".query_opt<Todo>()?
+}
+
+pub fn create_todo(user_id: i64, title: str, created_at: i64) -> Todo needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO todos(user_id, title, created_at) VALUES($user_id, $title, $created_at) RETURNING id, user_id, title, done, created_at".returning_one<Todo>()?
+}
+
+pub fn set_todo_done(id: i64, user_id: i64, done: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"UPDATE todos SET done = $done WHERE id = $id AND user_id = $user_id".exec()?
+}
+
+pub fn delete_todo(id: i64, user_id: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM todos WHERE id = $id AND user_id = $user_id".exec()?
+}
+
+pub fn valid_title(title: str) -> bool {
+    title.len() >= 1u64 && title.len() <= 200u64
+}

@@ -1,0 +1,9 @@
+.blood/
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+.fondasi-blood/
+fondasi-blood
+blood-*-bin

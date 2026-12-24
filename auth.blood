@@ -1,0 +1,210 @@
+/// Authentication: argon2id password hashing, DB-backed sessions, and the
+/// typed SQL functions for users/sessions (the dulak pattern: raw SQL, one
+/// function per query, no ORM).
+///
+/// WARNING: upstream Blood marks `std.crypto` early pre-alpha and
+/// unaudited ("don't use them in production"). argon2id here is correct
+/// per RFC 9106 test vectors, but treat this module as a labeled swap
+/// point: if you need audited crypto, replace `hash_password` /
+/// `verify_password` behind the same two signatures.
+namespace fondasi_blood
+
+pub const SESSION_COOKIE: str = "fondasi_session"
+pub const CSRF_COOKIE: str = "fondasi_csrf"
+pub const FLASH_COOKIE: str = "fondasi_flash"
+
+/// 30 days, in milliseconds.
+const SESSION_TTL_MS: i64 = 2_592_000_000i64
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } {
+    (std.sys.Clock.now() / 1_000_000u64).to_i64()
+}
+
+/// Constant-time-ish string equality for hashes and tokens: always scans
+/// the longer input so a length mismatch does not short-circuit early.
+pub fn ct_eq(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    let diff: u64 = (ab.len() ^ bb.len())
+    let n: u64 = if ab.len() > bb.len() { ab.len() } else { bb.len() }
+    let i: u64 = 0u64
+    while i < n {
+        let x: u64 = if i < ab.len() { ab[i].to_u64() } else { 0u64 }
+        let y: u64 = if i < bb.len() { bb[i].to_u64() } else { 0u64 }
+        diff = diff | (x ^ y)
+        i = i + 1u64
+    }
+    diff == 0u64
+}
+
+fn index_of_str(haystack: str, needle: str) -> Option<u64> {
+    let h: [u8] = haystack
+    let n: [u8] = needle
+    if n.len() == 0u64 || n.len() > h.len() { return .None }
+    let at: u64 = 0u64
+    while at + n.len() <= h.len() {
+        let k: u64 = 0u64
+        let same: bool = true
+        while k < n.len() {
+            if h[at + k] != n[k] { same = false }
+            k = k + 1u64
+        }
+        if same { return .Some(at) }
+        at = at + 1u64
+    }
+    .None
+}
+
+/// The integer in a PHC-style parameter segment (`m=65536,t=3,p=1`).
+fn param_int(spec: str, key: str) -> Option<u64> {
+    let .Some(at) = index_of_str(spec, "${key}=") else { return .None }
+    let start: u64 = at + key.len() + 1u64
+    let sb: [u8] = spec
+    let end: u64 = start
+    while end < sb.len() {
+        let c: u8 = sb[end]
+        if c < 48u8 || c > 57u8 { break }
+        end = end + 1u64
+    }
+    if end == start { return .None }
+    try {
+        .Some(std.num.parse_u64(spec[start..end].clone())?)
+    } catch {
+        std.Malformed { .. } => .None,
+        std.Overflow => .None,
+    }
+}
+
+fn split_dollar(s: str) -> Vec<str> {
+    let sb: [u8] = s
+    let out: Vec<str> = Vec.new()
+    let at: u64 = 0u64
+    let i: u64 = 0u64
+    while i < sb.len() {
+        if sb[i] == 36u8 {
+            out.push(s[at..i].clone())
+            at = i + 1u64
+        }
+        i = i + 1u64
+    }
+    out.push(s[at..sb.len()].clone())
+    out
+}
+
+/// Hash a password as `argon2id$v=19$m=65536,t=3,p=1$<salt-hex>$<tag-hex>`
+/// (same parameter shape fondasi-rust stores, so the format is familiar).
+/// `.None` means the RNG or the KDF refused; callers answer 500.
+pub fn hash_password(password: str) -> Option<str> needs { std.sys.Random } {
+    let salt: Vec<u8> = try {
+        std.sys.Random.bytes(16u64)?
+    } catch {
+        std.os.Errno { .. } => return .None,
+    }
+    let tag: Vec<u8> = try {
+        std.crypto.argon2id(password, salt, 65536u32, 3u32, 1u32, 32u64)?
+    } catch {
+        _ => return .None,
+    }
+    .Some("argon2id$$v=19$$m=65536,t=3,p=1$$${std.enc.hex_str(salt)}$$${std.enc.hex_str(tag)}")
+}
+
+/// Verify a password against a stored hash. Cost parameters come from the
+/// stored string, so raising them later keeps old hashes verifiable.
+pub fn verify_password(password: str, stored: str) -> bool {
+    let parts: Vec<str> = split_dollar(stored)
+    if parts.len() != 5u64 || parts[0] != "argon2id" { return false }
+    let .Some(mem) = param_int(parts[2].clone(), "m") else { return false }
+    let .Some(iter) = param_int(parts[2].clone(), "t") else { return false }
+    let .Some(par) = param_int(parts[2].clone(), "p") else { return false }
+    let salt: Vec<u8> = try {
+        std.enc.hex_decode_vec(parts[3].clone())?
+    } catch {
+        std.Malformed { .. } => return false,
+    }
+    let tag: Vec<u8> = try {
+        std.crypto.argon2id(password, salt, mem.to_u32(), iter.to_u32(), par.to_u32(), 32u64)?
+    } catch {
+        _ => return false,
+    }
+    ct_eq(std.enc.hex_str(tag), parts[4].clone())
+}
+
+/// A fresh 256-bit random token, hex-encoded (64 chars).
+pub fn gen_token() -> Option<str> needs { std.sys.Random } {
+    try {
+        .Some(std.enc.hex_str(std.sys.Random.bytes(32u64)?))
+    } catch {
+        std.os.Errno { .. } => .None,
+    }
+}
+
+/// Sessions store only the SHA-256 of the cookie token, so a leaked
+/// database does not hand out live sessions.
+pub fn hash_token(token: str) -> str {
+    std.enc.hex_32(std.crypto.sha256(token))
+}
+
+pub fn valid_email(email: str) -> bool {
+    let eb: [u8] = email
+    if eb.len() < 3u64 || eb.len() > 254u64 { return false }
+    let .Some(at) = index_of_str(email, "@") else { return false }
+    if at == 0u64 || at + 1u64 >= eb.len() { return false }
+    let i: u64 = 0u64
+    while i < eb.len() {
+        let c: u8 = eb[i]
+        if c <= 32u8 || c == 127u8 { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn valid_password(password: str) -> bool {
+    password.len() >= 8u64 && password.len() <= 256u64
+}
+
+@derive(sql.Row, Eq, Show)
+pub struct User {
+    id: i64,
+    email: str,
+    pass_hash: str,
+    created_at: i64,
+}
+
+pub fn find_user_by_email(email: str) -> Option<User> needs { sql.Db } fails { sql.Error } {
+    sql"SELECT id, email, pass_hash, created_at FROM users WHERE email = $email".query_opt<User>()?
+}
+
+pub fn create_user(email: str, pass_hash: str, created_at: i64) -> User needs { sql.Db } fails { sql.Error } {
+    sql"INSERT INTO users(email, pass_hash, created_at) VALUES($email, $pass_hash, $created_at) RETURNING id, email, pass_hash, created_at".returning_one<User>()?
+}
+
+pub fn create_session(token_hash: str, user_id: i64, created_at: i64, expires_at: i64) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES($token_hash, $user_id, $created_at, $expires_at)".exec()?
+}
+
+pub fn delete_session(token_hash: str) needs { sql.Db } fails { sql.Error } {
+    let _ = sql"DELETE FROM sessions WHERE token_hash = $token_hash".exec()?
+}
+
+fn find_user_by_session(token_hash: str) -> Option<User> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let now: i64 = now_ms()
+    sql"SELECT u.id, u.email, u.pass_hash, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $token_hash AND s.expires_at > $now".query_opt<User>()?
+}
+
+/// The logged-in user for this request, from the session cookie.
+/// `.None` covers missing, unknown, and expired sessions alike.
+pub fn current_user(req: http.Request) -> Option<User> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+    let .Some(header) = req.header("Cookie") else { return .None }
+    let .Some(token) = http.Cookie.get(header, SESSION_COOKIE) else { return .None }
+    if token.len() == 0u64 { return .None }
+    find_user_by_session(hash_token(token))?
+}
+
+/// Open a new session for `user_id` and return the raw cookie token.
+/// The caller sets the cookie; only its hash touches the database.
+pub fn start_session(user_id: i64) -> Option<str> needs { sql.Db, std.sys.Random, std.sys.Clock } fails { sql.Error } {
+    let .Some(token) = gen_token() else { return .None }
+    let now: i64 = now_ms()
+    create_session(hash_token(token), user_id, now, now + SESSION_TTL_MS)?
+    .Some(token)
+}

@@ -1,0 +1,39 @@
+/// Schema migrations and startup. Migrations are embedded as Blood string
+/// constants (Blood has no `include_str!`) and applied forward-only by
+/// `sql.migrate`, tracked by checksum in `schema_migrations`.
+///
+/// Rule (same as fondasi): never edit an applied migration. Add the next
+/// numbered one instead — editing changes the checksum and startup fails.
+namespace fondasi_blood
+
+const MIGRATION_1: sql.Migration = sql.Migration {
+    version: 1i64,
+    name: "users",
+    up: "CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, pass_hash TEXT NOT NULL, created_at INTEGER NOT NULL);",
+}
+
+const MIGRATION_2: sql.Migration = sql.Migration {
+    version: 2i64,
+    name: "sessions",
+    up: "CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL); CREATE INDEX idx_sessions_user ON sessions(user_id);",
+}
+
+const MIGRATION_3: sql.Migration = sql.Migration {
+    version: 3i64,
+    name: "todos",
+    up: "CREATE TABLE todos (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL); CREATE INDEX idx_todos_user ON todos(user_id, id);",
+}
+
+pub fn all_migrations() -> Vec<sql.Migration> {
+    // Clone the consts: Migration holds owned strings, and consts are
+    // shared templates, never consumed directly.
+    [
+        sql.Migration { version: MIGRATION_1.version, name: MIGRATION_1.name.clone(), up: MIGRATION_1.up.clone() },
+        sql.Migration { version: MIGRATION_2.version, name: MIGRATION_2.name.clone(), up: MIGRATION_2.up.clone() },
+        sql.Migration { version: MIGRATION_3.version, name: MIGRATION_3.name.clone(), up: MIGRATION_3.up.clone() },
+    ]
+}
+
+pub fn init_db() needs { sql.Db } fails { sql.Error } {
+    let _ = sql.migrate(all_migrations())?
+}

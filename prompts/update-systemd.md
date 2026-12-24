@@ -1,0 +1,55 @@
+# Routine update — fondasi-blood (systemd)
+
+No placeholders: the first deploy left `APP`, `SERVER`, and `PORT` in
+the unit file `/etc/systemd/system/<app>.service` and `/opt/<app>/.env`
+on the server. Reference this file from your AI agent
+(`@prompts/update-systemd.md`). Every step is checkable; stop and
+report at the first red check.
+
+## Steps
+
+1. **Build at home**:
+
+   ```sh
+   blood check && blood test
+   blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood
+   sha256sum fondasi-blood
+   ```
+
+2. **Did the schema change?** `git diff <last-deployed>..HEAD -- db.blood`
+   (or just look for new `MIGRATION_` constants). If yes, back up the
+   database before touching anything:
+
+   ```sh
+   ssh SERVER "cp /opt/APP/data/app.db /opt/APP/data/app.db.prev-$(date +%Y%m%d%H%M)"
+   ```
+
+   (Replace `APP` with the service name from the unit file.)
+
+3. **Ship and verify**:
+
+   ```sh
+   scp fondasi-blood SERVER:/tmp/APP.new
+   ssh SERVER "sha256sum /tmp/APP.new"   # must match step 1
+   ```
+
+4. **Swap** (keep the old binary as `server.prev`):
+
+   ```sh
+   ssh SERVER "systemctl stop APP && cp /opt/APP/server /opt/APP/server.prev && install -m 0755 /tmp/APP.new /opt/APP/server && systemctl start APP"
+   ```
+
+5. **Verify**: `ssh SERVER "curl -fsS http://127.0.0.1:<PORT>/health"` →
+   `ok`, then load two or three pages in a browser. `<PORT>` is in
+   `/opt/APP/.env`.
+
+6. **Rollback if anything is red**:
+
+   ```sh
+   ssh SERVER "systemctl stop APP && cp /opt/APP/server.prev /opt/APP/server && systemctl start APP"
+   ```
+
+   If the schema changed and you backed up in step 2, also restore the
+   `app.db.prev-*` file (stop the service first). Migrations are
+   forward-only: rolling code back over a migrated database can fail,
+   which is exactly what the backup is for.

@@ -1,0 +1,43 @@
+/// fondasi-blood entry point: load config → open (and migrate) the
+/// SQLite database → serve. One static binary; the only other files it
+/// needs are `.env` and (optionally) the database itself.
+namespace fondasi_blood
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let code: u8 = match load_config() {
+            .None => 1u8,
+            .Some(cfg) => {
+                let port: u16 = cfg.port
+                let db_path: str = cfg.db_path.clone()
+                try {
+                    provide { sql.sqlite.Open(db_path, .{}) } {
+                        init_db()?
+                        provide { FondasiApp(cfg) } {
+                            std.sys.Stdio.eprintln("fondasi-blood listening on http://127.0.0.1:${port}")
+                            try {
+                                http.serve(port)?
+                                0u8
+                            } catch {
+                                std.sys.IoError { .. } => {
+                                    std.sys.Stdio.eprintln("error: failed to serve HTTP")
+                                    1u8
+                                }
+                                err => {
+                                    std.sys.Stdio.eprintln("error: ${std.text.show(err)}")
+                                    1u8
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    _ => {
+                        std.sys.Stdio.eprintln("error: failed to start (database)")
+                        1u8
+                    }
+                }
+            }
+        }
+        code
+    }
+}

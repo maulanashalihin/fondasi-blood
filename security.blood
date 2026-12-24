@@ -1,0 +1,173 @@
+/// Transport safety that every page gets: secure cookie flags, a
+/// double-submit CSRF cookie, one-shot flash messages, and security
+/// headers. Deliberately hand-rolled and boring (the dulak pattern):
+/// each helper is small enough to explain in one sentence.
+namespace fondasi_blood
+
+fn cookie_options(cfg: Config, max_age: Option<u64>) -> http.CookieOptions {
+    http.CookieOptions { secure: cfg.is_prod(), max_age: max_age }
+}
+
+/// `Set-Cookie` value for a live cookie, or "" when the value is not a
+/// legal cookie value (callers then simply set nothing).
+pub fn cookie_header(cfg: Config, name: str, value: str, max_age: u64) -> str {
+    match http.Cookie.format(name, value, cookie_options(cfg, .Some(max_age))) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
+
+/// `Set-Cookie` value that deletes a cookie (empty value, Max-Age=0).
+pub fn clear_cookie_header(cfg: Config, name: str) -> str {
+    match http.Cookie.format(name, "", cookie_options(cfg, .Some(0u64))) {
+        .Some(v) => v,
+        .None => "${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+    }
+}
+
+pub fn with_cookie(move resp: http.Response, header_value: str) -> http.Response {
+    if header_value.len() == 0u64 {
+        resp
+    } else {
+        resp.with_added_header("Set-Cookie", header_value)
+    }
+}
+
+/// Flash messages ride a short-lived cookie: set on the redirect, read
+/// and cleared by the next page render. Spaces are %20 so the value is
+/// always a legal cookie value.
+fn flash_encode(msg: str) -> str {
+    let mb: [u8] = msg
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < mb.len() {
+        let c: u8 = mb[i]
+        if c == 37u8 {
+            out.push("%25")
+        } else if c == 32u8 {
+            out.push("%20")
+        } else {
+            out.push(msg[i..i + 1u64].clone())
+        }
+        i = i + 1u64
+    }
+    out
+}
+
+fn flash_decode(value: str) -> str {
+    let vb: [u8] = value
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < vb.len() {
+        let hex: str = if vb[i] == 37u8 && i + 2u64 < vb.len() {
+            value[i + 1u64..i + 3u64].clone()
+        } else {
+            ""
+        }
+        if hex == "20" {
+            out.push(" ")
+            i = i + 3u64
+        } else if hex == "25" {
+            out.push("%")
+            i = i + 3u64
+        } else {
+            out.push(value[i..i + 1u64].clone())
+            i = i + 1u64
+        }
+    }
+    out
+}
+
+pub fn read_flash(req: http.Request) -> Option<str> {
+    let .Some(header) = req.header("Cookie") else { return .None }
+    match http.Cookie.get(header, FLASH_COOKIE) {
+        .Some(v) => if v.len() == 0u64 { .None } else { .Some(flash_decode(v)) },
+        .None => .None,
+    }
+}
+
+pub fn with_flash(cfg: Config, move resp: http.Response, msg: str) -> http.Response {
+    with_cookie(move resp, cookie_header(cfg, FLASH_COOKIE, flash_encode(msg), 60u64))
+}
+
+pub fn clear_flash(cfg: Config, move resp: http.Response) -> http.Response {
+    with_cookie(move resp, clear_cookie_header(cfg, FLASH_COOKIE))
+}
+
+/// The CSRF token for this visitor: their existing cookie, or a fresh one
+/// the caller must set on the response (second tuple element).
+pub fn ensure_csrf(req: http.Request) -> (str, Option<str>) needs { std.sys.Random } {
+    match req.header("Cookie") {
+        .Some(header) => {
+            match http.Cookie.get(header, CSRF_COOKIE) {
+                .Some(v) => if v.len() == 0u64 { fresh_csrf() } else { (v, .None) },
+                .None => fresh_csrf(),
+            }
+        }
+        .None => fresh_csrf(),
+    }
+}
+
+fn fresh_csrf() -> (str, Option<str>) needs { std.sys.Random } {
+    match gen_token() {
+        .Some(token) => (token.clone(), .Some(token)),
+        .None => ("", .None),
+    }
+}
+
+/// Double-submit check: the hidden form field must equal the cookie.
+/// Skipped outside prod (fondasi parity: dev stays frictionless, and
+/// tests exercise the prod path separately).
+pub fn csrf_ok(cfg: Config, req: http.Request, pairs: [(str, str)]) -> bool {
+    if !cfg.is_prod() { return true }
+    let .Some(header) = req.header("Cookie") else { return false }
+    let .Some(cookie) = http.Cookie.get(header, CSRF_COOKIE) else { return false }
+    let .Some(field) = http.Form.get_view(pairs, "csrf_token") else { return false }
+    cookie.len() > 0u64 && ct_eq(cookie, field.to_owned())
+}
+
+/// Does this request want just the list fragment? True for HTMX
+/// (`HX-Request`) and for the built-in no-dependency enhancer in
+/// `assets.blood`, which speaks the same header.
+pub fn wants_partial(req: http.Request) -> bool {
+    match req.header("HX-Request") {
+        .Some(v) => if v == "true" { return true },
+        .None => {}
+    }
+    match req.header("X-Requested-With") {
+        .Some(v) => v == "fetch",
+        .None => false,
+    }
+}
+
+pub fn apply_security_headers(cfg: Config, move resp: http.Response) -> http.Response {
+    resp = resp.with_added_header("X-Content-Type-Options", "nosniff")
+    resp = resp.with_added_header("X-Frame-Options", "DENY")
+    resp = resp.with_added_header("Referrer-Policy", "same-origin")
+    // 'unsafe-inline' for scripts covers only the pre-paint theme boot
+    // snippet in pages.blood; all other script code is /static/app.js.
+    resp = resp.with_added_header(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    )
+    if cfg.is_prod() {
+        resp = resp.with_added_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    }
+    resp
+}
+
+/// Parsed `application/x-www-form-urlencoded` body (empty on bad UTF-8).
+pub fn form_pairs(req: http.Request) -> Vec<(str, str)> {
+    try {
+        http.Form.parse(std.bytes.to_str(req.body_bytes())?)
+    } catch {
+        std.Malformed { .. } => Vec.new(),
+    }
+}
+
+pub fn form_field(pairs: [(str, str)], key: str) -> str {
+    match http.Form.get_cloned(pairs, key) {
+        .Some(v) => v,
+        .None => "",
+    }
+}
