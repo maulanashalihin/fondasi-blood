@@ -91,24 +91,42 @@ code structurally consistent.
 8. **App shell conventions (authed pages)** — `app_layout(...)` is the
    one authed shell (desktop sidebar / mobile drawer / sticky topbar);
    feature pages render a body into it, never a second chrome. The
-   sidebar footer account menu is `account_menu()` in
-   `templates/layout.blood`: new account items (profile, settings) go
-   there as menu items, never as new footer buttons. The mobile
-   drawer is the `sb-open` class on `<html>` driven by APP_JS (ids
-   `menu-toggle` / `drawer` / `drawer-close` / `drawer-backdrop`; the
-   drawer ships `inert` + `aria-hidden` and JS removes both while
-   open). Server feedback = the flash banner; client feedback =
-   toasts — container `#toast-stack` plus
-   `window.fondasiToast({kind, title, description})` (kinds
+   shell runs on Alpine + HTMX from unpkg (versions + SRI pinned in
+   `head_block`, identical to fondasi-rust): state lives in the
+   `fondasiShell` Alpine.data component registered in `APP_JS`
+   (`src/assets.blood`) — `drawer` plus the toast stack
+   (`pushToast({kind, title, description})`, kinds
    `success|error|info|loading`, 4.2s auto-dismiss paused on
-   hover/focus, max 5 — same semantics as fondasi-rust's shell).
-   All shell JS is vanilla in `APP_JS` (`src/assets.blood`): no CDN,
-   no `eval` — the CSP in `src/middleware/headers.blood` is the
-   contract; icons come from `icon_svg()`. The asset routes
-   (`css_route`/`js_route`) send `Cache-Control: no-cache` because
-   the `/static/app.css|js` URLs are unversioned: without it,
-   browsers/CDNs serve stale assets for hours after a deploy
-   (Cloudflare's default edge TTL for .css/.js is 4h).
+   hover/focus, max 5). The sidebar footer account menu is
+   `account_menu()` in `templates/layout.blood` (local Alpine
+   `x-data`): new account items (profile, settings) go there as menu
+   items, never as new footer buttons. The mobile drawer is Alpine
+   `x-show`/`x-transition` on the wrapper's `drawer` state
+   (`x-ref`s `menuToggle`/`drawerClose`); scroll-lock comes from the
+   wrapper's `x-effect`. Server feedback = the flash banner; client
+   feedback = toasts. Forms may use `hx-post` etc. directly (HTMX is
+   loaded and `htmx:configRequest` adds the CSRF header), or keep
+   `data-enhance` (custom fetch speaking the same HX-Request +
+   fragment protocol). Icons come from `icon_svg()`. Trap:
+   `html.Buffer.open` silently drops `@`-prefixed attribute names, so
+   Alpine `@click` handlers must be emitted via `raw_trusted`
+   markup (see `account_menu`/`app_layout`), never `b.open` attrs —
+   `:class`/`:aria-expanded` bindings do survive `b.open`. The CSP
+   (`src/middleware/headers.blood`) mirrors fondasi-rust: unpkg +
+   `'unsafe-eval'` for Alpine, and no inline scripts (the pre-paint
+   theme boot is `/static/theme.js`, loaded synchronously). Custom
+   JS `x-transition` hooks are plain CSS classes (`.fade-*`,
+   `.slide-*`, `.menu-*` in `APP_CSS`) — Blood's CSS is hand-written,
+   there is no Tailwind utility layer to borrow names from.
+   Assets are content-fingerprinted: `asset_path(base, ext, content)`
+   in `src/assets.blood` renders `/static/app.<hash12>.css` (SHA-256
+   prefix of the const), the router registers those exact paths at
+   boot, and the asset routes answer
+   `Cache-Control: public, max-age=31536000, immutable` (plain
+   `/favicon.svg` keeps a 1h cache). Never serve a changing asset
+   from an unfingerprinted URL with a long TTL, and never reach for
+   `no-cache` to paper over one — change the content, the URL
+   changes too.
 
 ## Auth invariants (do not break)
 

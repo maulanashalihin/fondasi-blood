@@ -102,7 +102,8 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         12u32 => js_route(),
         13u32 => favicon_route(),
         14u32 => healthz_route(cfg)?,
-        15u32 => favicon_route(),
+        15u32 => favicon_hashed_route(),
+        16u32 => theme_route(),
         _ => http.Response.status(404u16),
     }
 }
@@ -135,11 +136,12 @@ fn register_app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(http.Method.Post, "/todos/{id}/toggle", 8u32)?
     b.add(http.Method.Post, "/todos/{id}/delete", 9u32)?
     b.add(http.Method.Get, "/health", 10u32)?
-    b.add(http.Method.Get, "/static/app.css", 11u32)?
-    b.add(http.Method.Get, "/static/app.js", 12u32)?
+    b.add(http.Method.Get, asset_path("app", "css", APP_CSS), 11u32)?
+    b.add(http.Method.Get, asset_path("app", "js", APP_JS), 12u32)?
     b.add(http.Method.Get, "/favicon.svg", 13u32)?
-    b.add(http.Method.Get, "/static/favicon.svg", 15u32)?
+    b.add(http.Method.Get, asset_path("favicon", "svg", FAVICON_SVG), 15u32)?
     b.add(http.Method.Get, "/healthz", 14u32)?
+    b.add(http.Method.Get, asset_path("theme", "js", THEME_JS), 16u32)?
 }
 
 /// Production reactor side: health + static assets inline, everything
@@ -157,11 +159,12 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
         b.add_with_plan(http.Method.Post, "/todos/{id}/toggle", 8u32, http.BodyPlan.Worker {})?
         b.add_with_plan(http.Method.Post, "/todos/{id}/delete", 9u32, http.BodyPlan.Worker {})?
         b.add_with_plan(http.Method.Get, "/health", 10u32, http.BodyPlan.Discard)?
-        b.add_with_plan(http.Method.Get, "/static/app.css", 11u32, http.BodyPlan.Discard)?
-        b.add_with_plan(http.Method.Get, "/static/app.js", 12u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, asset_path("app", "css", APP_CSS), 11u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, asset_path("app", "js", APP_JS), 12u32, http.BodyPlan.Discard)?
         b.add_with_plan(http.Method.Get, "/favicon.svg", 13u32, http.BodyPlan.Discard)?
-        b.add_with_plan(http.Method.Get, "/static/favicon.svg", 15u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, asset_path("favicon", "svg", FAVICON_SVG), 15u32, http.BodyPlan.Discard)?
         b.add_with_plan(http.Method.Get, "/healthz", 14u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, asset_path("theme", "js", THEME_JS), 16u32, http.BodyPlan.Discard)?
     }
 
     fn handle(meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -170,7 +173,8 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
             11u32 => css_route(),
             12u32 => js_route(),
             13u32 => favicon_route(),
-            15u32 => favicon_route(),
+            15u32 => favicon_hashed_route(),
+            16u32 => theme_route(),
             _ => http.Response.status(meta.match_status),
         }
         http.Outcome.Reply(apply_security_headers(cfg, resp))

@@ -18,7 +18,12 @@ pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { S
 }
 
 pub fn favicon_route() -> http.Response {
-    http.Response.text(200u16, FAVICON_SVG.clone()).with_content_type("image/svg+xml")
+    // Plain /favicon.svg (browser-implicit requests): short cache.
+    http.Response.text(200u16, FAVICON_SVG.clone()).with_content_type("image/svg+xml").with_added_header("Cache-Control", "public, max-age=3600")
+}
+
+pub fn favicon_hashed_route() -> http.Response {
+    http.Response.text(200u16, FAVICON_SVG.clone()).with_content_type("image/svg+xml").with_added_header("Cache-Control", "public, max-age=31536000, immutable")
 }
 
 pub fn health_route() -> http.Response {
@@ -38,15 +43,19 @@ pub fn healthz_route(cfg: Config) -> http.Response needs { Shim } fails { DbErro
     }
 }
 
-/// Asset routes send `Cache-Control: no-cache`: the URLs are
-/// unversioned (consts compiled into the binary), so browsers/CDNs
-/// must revalidate every load — otherwise a deploy's new CSS/JS sits
-/// behind stale cache (Cloudflare's default edge TTL for .css/.js is
-/// 4 hours) and new HTML renders with the old assets.
+/// Fingerprinted asset routes (paths registered from `asset_path`)
+/// send `Cache-Control: public, max-age=31536000, immutable`, like
+/// fondasi-rust's hashed assets: the URL changes when the content
+/// changes, so a year-long cache can never serve stale CSS/JS
+/// against new HTML — and deploys never need a cache purge.
 pub fn css_route() -> http.Response {
-    http.Response.text(200u16, APP_CSS.clone()).with_content_type("text/css; charset=utf-8").with_added_header("Cache-Control", "no-cache")
+    http.Response.text(200u16, APP_CSS.clone()).with_content_type("text/css; charset=utf-8").with_added_header("Cache-Control", "public, max-age=31536000, immutable")
 }
 
 pub fn js_route() -> http.Response {
-    http.Response.text(200u16, APP_JS.clone()).with_content_type("application/javascript; charset=utf-8").with_added_header("Cache-Control", "no-cache")
+    http.Response.text(200u16, APP_JS.clone()).with_content_type("application/javascript; charset=utf-8").with_added_header("Cache-Control", "public, max-age=31536000, immutable")
+}
+
+pub fn theme_route() -> http.Response {
+    http.Response.text(200u16, THEME_JS.clone()).with_content_type("application/javascript; charset=utf-8").with_added_header("Cache-Control", "public, max-age=31536000, immutable")
 }

@@ -7,11 +7,15 @@ pub fn apply_security_headers(cfg: Config, move resp: http.Response) -> http.Res
     resp = resp.with_added_header("X-Content-Type-Options", "nosniff")
     resp = resp.with_added_header("X-Frame-Options", "DENY")
     resp = resp.with_added_header("Referrer-Policy", "same-origin")
-    // 'unsafe-inline' for scripts covers only the pre-paint theme boot
-    // snippet in templates/layout.blood; all other script code is /static/app.js.
+    // CSP mirrors fondasi-rust's script posture: same-origin scripts
+    // plus the Alpine CDN build from unpkg, with 'unsafe-eval' for
+    // Alpine's expression evaluator. No inline scripts anywhere (the
+    // pre-paint theme boot is an external script), so no 'unsafe-inline'
+    // in script-src; style-src keeps 'unsafe-inline' for Alpine
+    // transitions, also as in fondasi-rust.
     resp = resp.with_added_header(
         "Content-Security-Policy",
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+        "default-src 'self'; script-src 'self' https://unpkg.com 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
     )
     if cfg.is_prod() {
         resp = resp.with_added_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

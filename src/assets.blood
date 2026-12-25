@@ -352,18 +352,13 @@ a.quick-card:hover { border-color: var(--border-strong); }
   display: inline-flex; flex-shrink: 0; color: var(--muted-foreground);
   transition: transform 200ms var(--ease-out);
 }
-.account-toggle[aria-expanded="true"] .account-chevron { transform: rotate(180deg); }
 .account-dropdown {
   position: absolute; bottom: calc(100% + 0.5rem); left: 0; z-index: 30;
   width: 15rem; max-width: calc(100vw - 3rem);
   overflow: hidden; border-radius: 1rem; border: 1px solid var(--border);
   background: var(--popover); color: var(--popover-foreground);
   padding: 0.5rem; box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.16);
-  transform-origin: bottom left; animation: account-in 150ms var(--ease-out);
-}
-@keyframes account-in {
-  from { opacity: 0; transform: translateY(4px) scale(0.95); }
-  to { opacity: 1; transform: none; }
+  transform-origin: bottom left;
 }
 .account-head { padding: 0.375rem 0.75rem 0.25rem; }
 .account-email {
@@ -381,21 +376,29 @@ a.quick-card:hover { border-color: var(--border-strong); }
 .menu-item:hover { background: var(--muted); }
 .menu-item-danger { color: var(--destructive); }
 .menu-item-danger:hover { background: color-mix(in oklch, var(--destructive) 10%, transparent); }
-.drawer-backdrop {
-  position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 0.5);
-  opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease-out);
-}
+/* Alpine x-cloak: gated markup stays hidden until Alpine boots. */
+[x-cloak] { display: none !important; }
+/* Mobile drawer (Alpine x-show + x-transition on .drawer-root children;
+   transition utility classes below are the x-transition class hooks). */
+.drawer-root { position: fixed; inset: 0; z-index: 50; }
+@media (min-width: 1024px) { .drawer-root { display: none; } }
+.drawer-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.5); }
 .drawer {
-  position: fixed; top: 0; bottom: 0; left: 0; z-index: 51;
+  position: absolute; top: 0; bottom: 0; left: 0;
   display: flex; width: 264px; flex-direction: column;
   border-right: 1px solid var(--border); background: var(--background);
   box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1);
-  transform: translateX(-100%); transition: transform 300ms var(--ease-drawer);
 }
-html.sb-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
-html.sb-open .drawer { transform: none; }
-html.sb-open body { overflow: hidden; }
-@media (min-width: 1024px) { .drawer, .drawer-backdrop { display: none; } }
+.fade-enter { transition: opacity 200ms var(--ease-out); }
+.fade-start { opacity: 0; }
+.fade-end { opacity: 1; }
+.slide-enter { transition: transform 300ms var(--ease-drawer); }
+.slide-start { transform: translateX(-100%); }
+.slide-end { transform: none; }
+.menu-enter { transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out); }
+.menu-start { opacity: 0; transform: translateY(4px) scale(0.95); }
+.menu-end { opacity: 1; transform: none; }
+.rotate-180 { transform: rotate(180deg); }
 .drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 1rem 1rem 0.5rem; }
 .drawer-footer { margin-top: auto; border-top: 1px solid var(--border); padding: 0.75rem; }
 .app-content { min-width: 0; }
@@ -414,7 +417,7 @@ html.sb-open body { overflow: hidden; }
   .menu-btn, .topbar-brand { display: none; }
 }
 .topbar-spacer { flex: 1; }
-/* Toast stack (client feedback; API window.fondasiToast in APP_JS) */
+/* Toast stack (client feedback; Alpine pushToast in APP_JS) */
 .toast-stack {
   position: fixed; right: 1rem; bottom: 1rem; z-index: 100;
   display: flex; flex-direction: column; gap: 0.5rem;
@@ -454,7 +457,7 @@ html.sb-open body { overflow: hidden; }
 }
 .toast-close:hover { background: color-mix(in oklch, var(--foreground) 6%, transparent); }
 @media (prefers-reduced-motion: reduce) {
-  .account-dropdown, .toast { animation: none; }
+  .toast { animation: none; }
 }
 .main-inner { margin: 0 auto; width: 100%; max-width: 48rem; padding: 1.5rem 1rem 3rem; }
 @media (min-width: 640px) { .main-inner { padding-inline: 1.5rem; } }
@@ -644,6 +647,33 @@ html.sb-open body { overflow: hidden; }
 }
 "#;
 
+/// Pre-paint theme boot (fondasi-rust theme.js semantics): stored
+/// fondasi-theme wins, else OS prefers-color-scheme; sets the .dark
+/// class synchronously in <head> so first paint is already themed.
+/// Served fingerprinted via `asset_path` (loaded without defer) so the CSP
+/// needs no 'unsafe-inline' for scripts — same posture as fondasi-rust.
+pub const THEME_JS: str = r#"try{var m=localStorage.getItem('fondasi-theme');if(m!=='dark'&&m!=='light'){m=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.classList.toggle('dark',m==='dark');document.documentElement.style.colorScheme=m;}catch(e){}
+"#;
+
+/// Content-fingerprinted public URL for an embedded asset, mirroring
+/// fondasi-rust's `assets::path`: "/static/app.<hash12>.css" where the
+/// hash is the first 12 hex chars of the SHA-256 of the content. The
+/// router registers these exact paths at boot, `head_block` links
+/// them, and the asset routes answer `immutable` for a year — a
+/// content change produces a new URL, so caches never serve stale
+/// CSS/JS against new HTML (and never need purging).
+pub fn asset_path(base: str, ext: str, content: str) -> str {
+    let hex: str = std.enc.hex_32(std.crypto.sha256(content))
+    let hb: [u8] = hex
+    let ver: str = ""
+    let i: u64 = 0u64
+    while i < 12u64 {
+        ver.push_char(std.text.Char(hb[i].to_u32()))
+        i = i + 1u64
+    }
+    "/static/${base}.${ver}.${ext}"
+}
+
 pub const APP_JS: str = r#"
 (function () {
   var root = document.documentElement;
@@ -673,181 +703,141 @@ pub const APP_JS: str = r#"
       apply();
     }
   }
-  var toggle = document.getElementById("theme-toggle");
-  if (toggle) {
-    toggle.addEventListener("click", function (ev) { toggleTheme(ev.clientX, ev.clientY); });
-  }
+  // app.js loads synchronously in <head> (before Alpine), so DOM
+  // bindings wait for DOMContentLoaded — same pattern as fondasi-rust.
+  (function () {
+    function bind() {
+      var b = document.getElementById("theme-toggle");
+      if (!b || b.dataset.bound) return;
+      b.dataset.bound = "1";
+      b.addEventListener("click", function (ev) {
+        // Mouse/touch clicks carry client coords; keyboard activation
+        // reports (0, 0) — reveal from the button centre instead.
+        var r = b.getBoundingClientRect();
+        var x = ev.clientX || r.left + r.width / 2;
+        var y = ev.clientY || r.top + r.height / 2;
+        toggleTheme(x, y);
+      });
+    }
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", bind);
+    } else {
+      bind();
+    }
+  })();
 
-  // Mobile drawer (app shell): the menu button opens it, the backdrop,
-  // the close button, or Escape closes it. Desktop sidebar is plain
-  // CSS and never carries the sb-open class effect. While closed the
-  // drawer is inert + aria-hidden (markup ships it that way) so its
-  // links leave the tab order; closing returns focus to the trigger.
-  var menuBtn = document.getElementById("menu-toggle");
-  var drawer = document.getElementById("drawer");
-  var drawerClose = document.getElementById("drawer-close");
-  var backdrop = document.getElementById("drawer-backdrop");
-  function setDrawer(open) {
-    if (root.classList.contains("sb-open") === open) return;
-    root.classList.toggle("sb-open", open);
-    if (menuBtn) { menuBtn.setAttribute("aria-expanded", open ? "true" : "false"); }
-    if (drawer) {
-      if (open) {
-        drawer.removeAttribute("inert");
-        drawer.removeAttribute("aria-hidden");
-      } else {
-        drawer.setAttribute("inert", "");
-        drawer.setAttribute("aria-hidden", "true");
+  // App shell state (Alpine.data fondasiShell, ported from
+  // fondasi-rust's web/assets/app.js): mobile drawer + toast stack.
+  // app.js loads synchronously before the deferred Alpine CDN script
+  // (see head_block in templates/layout.blood), so this alpine:init
+  // listener is registered in time. Toast semantics mirror
+  // fondasi-rust: 4200ms default auto-dismiss, at most 5 stacked,
+  // pause on hover/focus holds the countdown, re-push with the same
+  // id updates in place. If the Alpine CDN fails, nav still renders
+  // server-side. Usage from markup: pushToast({kind, title,
+  // description, duration?}) with kind success|error|info|loading.
+  document.addEventListener("alpine:init", function () {
+    window.Alpine.data("fondasiShell", function () {
+      var defaultDuration = 4200;
+      var limit = 5;
+      function clearTimer(t) {
+        if (t.timer) clearTimeout(t.timer);
+        t.timer = null;
       }
-    }
-    if (open) {
-      if (drawerClose) { drawerClose.focus(); }
-    } else if (menuBtn) {
-      menuBtn.focus();
-    }
-  }
-  if (menuBtn) {
-    menuBtn.addEventListener("click", function () { setDrawer(true); });
-  }
-  if (drawerClose) {
-    drawerClose.addEventListener("click", function () { setDrawer(false); });
-  }
-  if (backdrop) {
-    backdrop.addEventListener("click", function () { setDrawer(false); });
-  }
-  document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape") { setDrawer(false); }
+      function schedule(self, toast) {
+        clearTimer(toast);
+        var duration = toast.duration || defaultDuration;
+        if (!duration) return;
+        toast.startedAt = Date.now();
+        toast.remaining = duration;
+        toast.paused = false;
+        toast.timer = setTimeout(function () {
+          self.dismissToast(toast.id);
+        }, duration);
+      }
+      return {
+        drawer: false,
+        toasts: [],
+        toastSeq: 0,
+        pushToast: function (input) {
+          var id = input.id || "toast-" + ++this.toastSeq;
+          var existing = null;
+          for (var i = 0; i < this.toasts.length; i++) {
+            if (this.toasts[i].id === id) existing = this.toasts[i];
+          }
+          var toast = existing || Object.assign({}, input, {
+            id: id,
+            remaining: 0,
+            startedAt: 0,
+            paused: false,
+            timer: null,
+          });
+          if (existing) {
+            Object.assign(existing, input, { id: id });
+          } else {
+            this.toasts.push(toast);
+            while (this.toasts.length > limit) {
+              this.dismissToast(this.toasts[0].id);
+            }
+          }
+          schedule(this, toast);
+          return id;
+        },
+        dismissToast: function (id) {
+          for (var i = 0; i < this.toasts.length; i++) {
+            if (this.toasts[i].id === id) {
+              clearTimer(this.toasts[i]);
+              this.toasts.splice(i, 1);
+              return;
+            }
+          }
+        },
+        pauseToast: function (id) {
+          for (var i = 0; i < this.toasts.length; i++) {
+            var t = this.toasts[i];
+            if (t.id === id && !t.paused && t.timer) {
+              t.remaining = Math.max(0, t.remaining - (Date.now() - t.startedAt));
+              clearTimer(t);
+              t.paused = true;
+              return;
+            }
+          }
+        },
+        resumeToast: function (id) {
+          for (var i = 0; i < this.toasts.length; i++) {
+            var t = this.toasts[i];
+            if (t.id === id && t.paused) {
+              t.paused = false;
+              var duration = t.duration || defaultDuration;
+              if (!duration) return;
+              var self = this;
+              t.startedAt = Date.now();
+              t.timer = setTimeout(function () {
+                self.dismissToast(id);
+              }, t.remaining);
+              return;
+            }
+          }
+        },
+      };
+    });
   });
 
-  // Account dropdown (sidebar footer): the identity row toggles the
-  // menu; an outside click closes it, Escape closes it and returns
-  // focus to the trigger. Markup: account_menu() in
-  // templates/layout.blood — new account items go there.
-  var accountMenus = document.querySelectorAll("[data-account-menu]");
-  for (var a = 0; a < accountMenus.length; a++) {
-    (function (menu) {
-      var toggleBtn = menu.querySelector(".account-toggle");
-      var dropdown = menu.querySelector(".account-dropdown");
-      if (!toggleBtn || !dropdown) return;
-      function setOpen(open) {
-        dropdown.hidden = !open;
-        toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      }
-      toggleBtn.addEventListener("click", function () { setOpen(dropdown.hidden); });
-      document.addEventListener("click", function (ev) {
-        if (!dropdown.hidden && !menu.contains(ev.target)) { setOpen(false); }
-      });
-      document.addEventListener("keydown", function (ev) {
-        if (ev.key === "Escape" && !dropdown.hidden) {
-          setOpen(false);
-          toggleBtn.focus();
-        }
-      });
-    })(accountMenus[a]);
-  }
-
-  // Toasts (app shell): client-side feedback with the same semantics
-  // as fondasi-rust's Alpine pushToast — 4200ms default auto-dismiss,
-  // at most 5 stacked, hovering/focusing pauses the countdown, and
-  // pushing an existing id updates that toast. Server feedback stays
-  // the flash banner; this is for things that happen without a
-  // navigation. API: fondasiToast({ kind, title, description }) with
-  // kind "success" | "error" | "info" | "loading" (default "info"),
-  // optional duration in ms. Returns the toast id.
-  var toastStack = document.getElementById("toast-stack");
-  var toastSeq = 0;
-  var toastIcons = {
-    success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
-    error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
-    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
-    loading: '<svg class="toast-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity="0.25"/><path d="M21 12a9 9 0 0 0-9-9"/></svg>'
-  };
-  function dismissToastEl(el) {
-    if (!el) return;
-    if (el._timer) { clearTimeout(el._timer); el._timer = null; }
-    el.remove();
-  }
-  function scheduleToast(el) {
-    var duration = el._duration || 4200;
-    el._remaining = duration;
-    el._startedAt = Date.now();
-    el._paused = false;
-    el._timer = setTimeout(function () { dismissToastEl(el); }, duration);
-  }
-  function pauseToastEl(el) {
-    if (!el._paused && el._timer) {
-      el._remaining = Math.max(0, el._remaining - (Date.now() - el._startedAt));
-      clearTimeout(el._timer);
-      el._timer = null;
-      el._paused = true;
-    }
-  }
-  function resumeToastEl(el) {
-    if (el._paused) {
-      el._paused = false;
-      el._startedAt = Date.now();
-      el._timer = setTimeout(function () { dismissToastEl(el); }, el._remaining);
-    }
-  }
-  function pushToast(input) {
-    if (!toastStack || !input) return "";
-    var kind = input.kind || "info";
-    var id = input.id || "toast-" + ++toastSeq;
-    var existing = toastStack.querySelector('[data-toast-id="' + id + '"]');
-    if (existing) { dismissToastEl(existing); }
-    var el = document.createElement("div");
-    el.className = "toast";
-    el.setAttribute("data-toast-id", id);
-    el.setAttribute("role", kind === "error" ? "alert" : "status");
-    el._duration = input.duration;
-    var icon = document.createElement("span");
-    icon.className = "toast-icon " + (kind === "success" ? "toast-success" : kind === "error" ? "toast-error" : "toast-info");
-    icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = toastIcons[kind] || toastIcons.info;
-    el.appendChild(icon);
-    var body = document.createElement("div");
-    body.className = "toast-body";
-    var title = document.createElement("p");
-    title.className = "toast-title";
-    title.textContent = input.title || "";
-    body.appendChild(title);
-    if (input.description) {
-      var desc = document.createElement("p");
-      desc.className = "toast-desc";
-      desc.textContent = input.description;
-      body.appendChild(desc);
-    }
-    el.appendChild(body);
-    var close = document.createElement("button");
-    close.type = "button";
-    close.className = "toast-close";
-    close.setAttribute("aria-label", "Dismiss toast");
-    close.textContent = "×";
-    close.addEventListener("click", function () { dismissToastEl(el); });
-    el.appendChild(close);
-    el.addEventListener("mouseenter", function () { pauseToastEl(el); });
-    el.addEventListener("mouseleave", function () { resumeToastEl(el); });
-    el.addEventListener("focusin", function () { pauseToastEl(el); });
-    el.addEventListener("focusout", function () { resumeToastEl(el); });
-    toastStack.appendChild(el);
-    while (toastStack.children.length > 5) { dismissToastEl(toastStack.firstElementChild); }
-    scheduleToast(el);
-    return id;
-  }
-  window.fondasiToast = pushToast;
-
-  var notificationsBtn = document.getElementById("notifications-btn");
-  if (notificationsBtn) {
-    notificationsBtn.addEventListener("click", function () {
-      pushToast({ kind: "info", title: "No new notifications", description: "You're all caught up." });
-    });
-  }
+  // HTMX requests carry the CSRF token header. (Forms also carry the
+  // hidden csrf_token field, which is what data-enhance submits and
+  // plain POSTs rely on; this covers hx-* requests without a form.)
+  document.addEventListener("htmx:configRequest", function (e) {
+    var t = document.querySelector('meta[name="csrf-token"]');
+    if (t && t.content) e.detail.headers["X-CSRF-Token"] = t.content;
+  });
 
   // Progressive enhancement: forms marked data-enhance submit via fetch
   // with the HX-Request header, and the returned #todo-list fragment
   // replaces the old one in place. Without JS the same forms are plain
-  // POSTs ending in a redirect, so everything keeps working. Dropping
-  // in real HTMX later speaks this exact protocol.
+  // POSTs ending in a redirect, so everything keeps working. This is
+  // the same protocol HTMX speaks (HX-Request + fragment swap), and
+  // HTMX is loaded in the head — forms can migrate to hx-post
+  // incrementally; until they do, this handler covers data-enhance.
   document.addEventListener("submit", function (ev) {
     var form = ev.target;
     if (!form || !form.hasAttribute || !form.hasAttribute("data-enhance")) { return; }

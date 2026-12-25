@@ -78,35 +78,46 @@ test "home, health and static assets respond" {
                 assert home.status == 200u16
                 let home_body: str = body_text(home)
                 assert home_body.contains("server-rendered Blood apps")
-                assert home_body.contains("src=\"/static/app.js\"")
+                assert home_body.contains(asset_path("app", "js", APP_JS))
+                assert home_body.contains(asset_path("theme", "js", THEME_JS))
+                assert home_body.contains(asset_path("app", "css", APP_CSS))
+                assert home_body.contains("htmx.org@2.0.4")
+                assert home_body.contains("alpinejs@3.17.5")
 
                 let health: http.Response = http.call(http.Method.Get, "/health")
                 assert health.status == 200u16
                 assert body_text(health) == "ok\n"
 
-                let css: http.Response = http.call(http.Method.Get, "/static/app.css")
+                let css: http.Response = http.call(http.Method.Get, asset_path("app", "css", APP_CSS))
                 assert css.status == 200u16
                 assert body_text(css).contains("--background")
                 assert body_text(css).contains("--primary")
                 assert body_text(css).contains(".dark")
                 assert body_text(css).contains(".account-dropdown")
                 assert body_text(css).contains(".toast-stack")
-                assert header_or(css, "Cache-Control").contains("no-cache")
+                assert header_or(css, "Cache-Control").contains("immutable")
 
-                let js: http.Response = http.call(http.Method.Get, "/static/app.js")
+                let js: http.Response = http.call(http.Method.Get, asset_path("app", "js", APP_JS))
                 assert js.status == 200u16
-                assert body_text(js).contains("fondasiToast")
-                assert header_or(js, "Cache-Control").contains("no-cache")
-                assert body_text(js).contains("data-account-menu")
+                assert body_text(js).contains("fondasiShell")
+                assert body_text(js).contains("alpine:init")
+                assert body_text(js).contains("htmx:configRequest")
+                assert header_or(js, "Cache-Control").contains("immutable")
+
+                let theme: http.Response = http.call(http.Method.Get, asset_path("theme", "js", THEME_JS))
+                assert theme.status == 200u16
+                assert body_text(theme).contains("fondasi-theme")
+                assert header_or(theme, "Cache-Control").contains("immutable")
 
                 let favicon: http.Response = http.call(http.Method.Get, "/favicon.svg")
                 assert favicon.status == 200u16
                 let favicon_body: str = body_text(favicon)
                 assert favicon_body.contains("<svg")
 
-                let static_favicon: http.Response = http.call(http.Method.Get, "/static/favicon.svg")
+                let static_favicon: http.Response = http.call(http.Method.Get, asset_path("favicon", "svg", FAVICON_SVG))
                 assert static_favicon.status == 200u16
                 assert body_text(static_favicon) == favicon_body
+                assert header_or(static_favicon, "Cache-Control").contains("immutable")
 
                 let healthz: http.Response = http.call(http.Method.Get, "/healthz")
                 assert healthz.status == 200u16
@@ -156,12 +167,13 @@ test "register → todos CRUD → logout over HTTP" {
                 assert list_body.contains("Buy milk")
                 assert list_body.contains("as done")
 
-                // App shell: account dropdown + toast stack render.
-                assert list_body.contains("data-account-menu")
+                // App shell: Alpine fondasiShell + account dropdown + toasts.
+                assert list_body.contains("x-data=\"fondasiShell\"")
+                assert list_body.contains("open: false")
                 assert list_body.contains("account-toggle")
                 assert list_body.contains("Account: ada@example.com")
                 assert list_body.contains("menu-item-danger")
-                assert list_body.contains("id='toast-stack'")
+                assert list_body.contains("x-for=\"toast in toasts\"")
                 assert list_body.contains("notifications-btn")
 
                 // Enhanced toggle returns just the fragment, marked done.
