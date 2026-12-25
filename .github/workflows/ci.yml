@@ -54,7 +54,7 @@ jobs:
         run: blood check
       - name: Tests (blood test)
         run: blood test
-      - name: Coverage gate (reachability: new untested functions fail CI)
+      - name: "Coverage gate (reachability: new untested functions fail CI)"
         run: python3 scripts/coverage_lcov.py lcov.info
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v5
