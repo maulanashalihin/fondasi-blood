@@ -15,6 +15,7 @@
 #   ./scripts/dev.sh coverage     reachability-coverage lcov (same report CI uploads to Codecov)
 #   ./scripts/dev.sh build        release binary -> .fondasi-blood/app
 #   ./scripts/dev.sh css          regenerate src/generated_css.blood (needs bun)
+#   ./scripts/dev.sh favicon      regenerate src/generated_favicon.blood from web/static/favicon.svg
 #
 # .env is loaded automatically (parse-only; variables already set in the
 # real environment win over .env, so `PORT=9999 ./scripts/dev.sh dev-bg`
@@ -142,13 +143,16 @@ case "${1:-}" in
         "$BIN" &
         server_pid=$!
         trap 'kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; exit 130' INT TERM
-        echo "dev: watching src/ + web/assets/input.css for changes — Ctrl+C stops (server pid $server_pid)"
+        echo "dev: watching src/ + web/assets/input.css + web/static/favicon.svg for changes — Ctrl+C stops (server pid $server_pid)"
         while true; do
             sleep 2
-            if find src web/assets/input.css -newer "$marker" -type f 2>/dev/null | grep -q .; then
+            if find src web/assets/input.css web/static/favicon.svg -newer "$marker" -type f 2>/dev/null | grep -q .; then
                 echo "--- changes detected, rebuilding ---"
                 if { [ web/assets/input.css -nt "$marker" ] || find src/templates -newer "$marker" -type f 2>/dev/null | grep -q .; } && command -v bun >/dev/null 2>&1; then
                     ./scripts/dev.sh css >/dev/null 2>&1 || echo "css regen failed — keeping the committed stylesheet" >&2
+                fi
+                if [ web/static/favicon.svg -nt "$marker" ]; then
+                    ./scripts/dev.sh favicon >/dev/null 2>&1 || echo "favicon regen failed — keeping the committed favicon const" >&2
                 fi
                 touch "$marker"
                 if build_bin; then
@@ -275,8 +279,13 @@ case "${1:-}" in
         (cd web/assets && bun install --frozen-lockfile >/dev/null && ./node_modules/.bin/tailwindcss -i input.css -o "../../$STATE/app.css" --minify)
         python3 scripts/gen_css_blood.py "$STATE/app.css" src/generated_css.blood
         ;;
+    favicon)
+        # Embed web/static/favicon.svg (single-source favicon artwork)
+        # into the committed FAVICON_SVG const. No toolchain needed.
+        python3 scripts/gen_favicon_blood.py web/static/favicon.svg src/generated_favicon.blood
+        ;;
     *)
-        echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|guard|smoke|url|check|test|coverage|build|css" >&2
+        echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|guard|smoke|url|check|test|coverage|build|css|favicon" >&2
         exit 2
         ;;
 esac

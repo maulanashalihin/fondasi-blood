@@ -17,10 +17,12 @@
 /// `fondasi-theme` storage key as fondasi-rust's theme.js).
 namespace fondasi_blood
 
-/// Artwork identical to fondasi-rust's web/static/favicon.svg (same
-/// 472 bytes) except the slab stroke: Rust orange #F46623 becomes
-/// Blood red #FF0000 — the one deliberate Blood-vs-Rust difference.
-pub const FAVICON_SVG: str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\">\n  <rect width=\"64\" height=\"64\" rx=\"16\" fill=\"#171717\"/>\n  <path d=\"M25.6 40V16h19.4\" fill=\"none\" stroke=\"#FAFAFA\" stroke-width=\"9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <path d=\"M25.6 27.2h14.8\" fill=\"none\" stroke=\"#FAFAFA\" stroke-width=\"9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n  <path d=\"M17.2 50.4h29.6\" fill=\"none\" stroke=\"#FF0000\" stroke-width=\"6.4\" stroke-linecap=\"round\"/>\n</svg>\n";
+// FAVICON_SVG lives in src/generated_favicon.blood (embedded from
+// web/static/favicon.svg by ./scripts/dev.sh favicon; committed, CI
+// drift-checked). Artwork identical to fondasi-rust's
+// web/static/favicon.svg (same 472 bytes) except the slab stroke:
+// Rust orange #F46623 becomes Blood red #FF0000 — the one deliberate
+// Blood-vs-Rust difference.
 
 /// APP_CSS lives in src/generated_css.blood (Tailwind v4 output compiled
 /// from web/assets/input.css by ./scripts/dev.sh css; committed, CI

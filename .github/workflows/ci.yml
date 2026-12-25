@@ -46,10 +46,11 @@ jobs:
         run: blood pkg fetch
       - name: Install Bun (CSS build only)
         uses: oven-sh/setup-bun@v2
-      - name: CSS drift check (regenerating must not change the committed stylesheet)
+      - name: CSS + favicon drift check (regenerating must not change the committed generated files)
         run: |
           ./scripts/dev.sh css
-          git diff --exit-code -- src/generated_css.blood
+          ./scripts/dev.sh favicon
+          git diff --exit-code -- src/generated_css.blood src/generated_favicon.blood
       - name: Typecheck (blood check)
         run: blood check
       - name: Tests (blood test)
