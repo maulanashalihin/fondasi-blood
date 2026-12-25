@@ -15,7 +15,7 @@ report at the first red check.
 
    ```sh
    blood pkg fetch   # no-op once deps are materialized locally
-   blood check && blood test
+   blood check && blood test && python3 scripts/coverage_lcov.py lcov.info   # coverage gate: red here = stop, do not ship (new functions need tests reaching them; see AGENTS.md)
    BLOOD_CPU=generic PATH="$PWD/tools/zigwrap:$HOME/.blood/bin:$PATH" \
      blood build --release --opt 3 --lto full --target linux-x64 fondasi_blood.main -o fondasi-blood
    file fondasi-blood   # must say: ELF 64-bit LSB ... x86-64
