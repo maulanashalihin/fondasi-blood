@@ -47,7 +47,7 @@ pub fn todos_page_route(cfg: Config, mut req: http.Request) -> http.Response nee
             let todos: Vec<Todo> = list_todos_page(cfg.db_path, user.id, PER_PAGE, offset)?
             let total: u64 = count_todos(cfg.db_path, user.id)?
             let open: u64 = count_open_todos(cfg.db_path, user.id)?
-            let page_html: html.Html = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .None, todos, page, total_pages_of(total), open)
+            let page_html: html.Html = todos_page(user, csrf.clone(), read_flash(req), .None, todos, page, total_pages_of(total), open)
             with_csrf_cookie(cfg, http.Response.html(200u16, page_html), set_cookie)
         }
     }
@@ -68,7 +68,7 @@ pub fn todo_create(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
                 let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
                 let total: u64 = count_todos(cfg.db_path, user.id)?
                 let open: u64 = count_open_todos(cfg.db_path, user.id)?
-                let page: html.Html = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .Some("Enter a title up to 200 characters."), todos, 1u64, total_pages_of(total), open)
+                let page: html.Html = todos_page(user, csrf.clone(), read_flash(req), .Some(title_error(title.clone())), todos, 1u64, total_pages_of(total), open)
                 return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
             }
             match create_todo_via(wsink, title, user.id, now_ms()) {
@@ -99,7 +99,7 @@ pub fn todo_action(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
             }
             match found {
                 .None => {
-                    let page: html.Html = error_page("404", "Todo not found.", .Some(user.email.clone()), csrf, read_flash(req))
+                    let page: html.Html = error_page("404", "Todo not found.", .Some(user), csrf, read_flash(req))
                     with_csrf_cookie(cfg, http.Response.html(404u16, page), set_cookie)
                 }
                 .Some(todo) => {

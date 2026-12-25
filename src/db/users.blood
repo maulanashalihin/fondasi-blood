@@ -15,29 +15,16 @@ pub struct User {
 
 /// Display name (fondasi-rust `DisplayUser::display`): the set name,
 /// falling back to the email when blank.
-pub fn user_display(user: User) -> str {
-    if user.name.len() > 0u64 {
-        user.name.clone()
-    } else {
-        user.email.clone()
-    }
+pub fn display_name(name: str, email: str) -> str {
+    if name.len() > 0u64 { name.clone() } else { email.clone() }
 }
 
-pub fn user_is_admin(user: User) -> bool {
-    user.role == "admin"
-}
-
-pub fn user_verified(user: User) -> bool {
-    user.email_verified_at > 0i64
-}
-
-/// Avatar initial: first character of the display name, uppercased
+/// Avatar initial: first character of the display text, uppercased
 /// for ASCII (fondasi-rust `DisplayUser::initial`).
-pub fn user_initial(user: User) -> str {
-    let d: str = user_display(user.clone())
-    let db: [u8] = d
-    if db.len() == 0u64 { return "?" }
-    let code: u32 = db[0].to_u32()
+pub fn initial_of_text(s: str) -> str {
+    let sb: [u8] = s
+    if sb.len() == 0u64 { return "?" }
+    let code: u32 = sb[0].to_u32()
     let up: u32 = if code >= 97u32 && code <= 122u32 { code - 32u32 } else { code }
     let out: str = ""
     out.push_char(std.text.Char(up))

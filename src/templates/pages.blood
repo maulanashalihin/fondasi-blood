@@ -22,10 +22,15 @@ fn alert_error(mut b: html.Buffer, msg: str) {
     b.close("div")
 }
 
-fn text_field(mut b: html.Buffer, label: str, input_type: str, name: str, value: str, autocomplete: str, error: Option<str>) {
+fn text_field(mut b: html.Buffer, label: str, label_suffix: str, input_type: str, name: str, value: str, autocomplete: str, placeholder: str, error: Option<str>) {
     b.open("label", [("class", "flex flex-col gap-1.5 text-sm"), ("for", name.clone())])
     b.open("span", [("class", "font-medium text-foreground")])
     b.text(label)
+    if label_suffix.len() > 0u64 {
+        b.open("span", [("class", "font-normal text-muted-foreground")])
+        b.text(label_suffix)
+        b.close("span")
+    }
     b.close("span")
     let input_cls: str = match error {
         .Some(_) => "min-h-[44px] w-full rounded-full border border-destructive bg-background px-4 text-base text-foreground outline-none transition placeholder:text-muted-foreground focus:border-destructive focus:ring-2 focus:ring-destructive/25",
@@ -40,6 +45,9 @@ fn text_field(mut b: html.Buffer, label: str, input_type: str, name: str, value:
         ("autocomplete", autocomplete.clone()),
         ("class", input_cls),
     ]
+    if placeholder.len() > 0u64 {
+        attrs.push(("placeholder", placeholder.clone()))
+    }
     match error {
         .Some(msg) => {
             let err_id: str = "${name}-err"
@@ -60,7 +68,7 @@ fn text_field(mut b: html.Buffer, label: str, input_type: str, name: str, value:
     b.close("label")
 }
 
-fn auth_page(heading: str, description: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<Flash>, top_error: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str, switch_text: str, other_link: str, other_text: str) -> html.Html {
+fn auth_page(heading: str, description: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<Flash>, top_error: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str, switch_text: str, other_link: str, other_text: str, next: str, remember: bool) -> html.Html {
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<div class='mb-6 flex justify-center'>")
     brand_lockup(mut b)
@@ -75,10 +83,21 @@ fn auth_page(heading: str, description: str, action: str, submit: str, autocompl
         .Some(msg) => alert_error(mut b, msg),
         .None => {}
     }
+    let is_register: bool = action == "/register"
+    let email_ph: str = if is_register { "you@example.com".clone() } else { "".clone() }
+    let pw_ph: str = if is_register { "••••••••".clone() } else { "".clone() }
+    let pw_suffix: str = if is_register { "(min 8)".clone() } else { "".clone() }
+    let pw_label: str = if is_register { "password ".clone() } else { "password".clone() }
     b.open("form", [("method", "post"), ("action", action.clone()), ("novalidate", ""), ("class", "mt-5 flex flex-col gap-3")])
     hidden_csrf(mut b, csrf)
-    text_field(mut b, "email", "email", "email", email, "email", email_err)
-    text_field(mut b, "password", "password", "password", "", autocomplete, password_err)
+    if next.len() > 0u64 {
+        b.void_element("input", [("type", "hidden"), ("name", "next"), ("value", next.clone())])
+    }
+    text_field(mut b, "email", "", "email", "email", email, "email", email_ph, email_err)
+    text_field(mut b, pw_label, pw_suffix, "password", "password", "", autocomplete, pw_ph, password_err)
+    if remember {
+        b.raw_trusted("<label class='flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-muted-foreground select-none'><input type='checkbox' name='remember' value='1' class='h-4 w-4 shrink-0 rounded accent-foreground'/>remember me for 90 days</label>")
+    }
     b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
     b.text(submit)
     b.close("button")
@@ -96,7 +115,7 @@ fn auth_page(heading: str, description: str, action: str, submit: str, autocompl
     auth_layout(heading, csrf, flash, card, below.finish())
 }
 
-pub fn login_page(csrf: str, flash: Option<Flash>, top_error: Option<str>, email: str) -> html.Html {
+pub fn login_page(csrf: str, flash: Option<Flash>, top_error: Option<str>, email: str, email_err: Option<str>, password_err: Option<str>, next: str) -> html.Html {
     auth_page(
         "welcome back",
         "sign in to continue to your workspace.",
@@ -106,16 +125,18 @@ pub fn login_page(csrf: str, flash: Option<Flash>, top_error: Option<str>, email
         csrf,
         flash,
         top_error,
-        .None,
-        .None,
+        email_err,
+        password_err,
         email,
         "new here? ",
         "/register",
         "create an account",
+        next,
+        true,
     )
 }
 
-pub fn register_page(csrf: str, flash: Option<Flash>, email_err: Option<str>, password_err: Option<str>, email: str) -> html.Html {
+pub fn register_page(csrf: str, flash: Option<Flash>, email_err: Option<str>, password_err: Option<str>, email: str, next: str) -> html.Html {
     auth_page(
         "create account",
         "sign up to start capturing todos.",
@@ -131,6 +152,8 @@ pub fn register_page(csrf: str, flash: Option<Flash>, email_err: Option<str>, pa
         "already have an account? ",
         "/login",
         "log in",
+        next,
+        false,
     )
 }
 
@@ -228,7 +251,9 @@ pub fn home_page(csrf: str, flash: Option<Flash>) -> html.Html {
 
 /// Signed-in home (fondasi-rust home.html authed branch): greeting,
 /// real todo counts as stat cards, and a todos quick card.
-pub fn authed_home_page(user_email: str, csrf: str, flash: Option<Flash>, total: u64, open_count: u64) -> html.Html {
+pub fn authed_home_page(user: User, csrf: str, flash: Option<Flash>, todo_count: u64, note_count: u64) -> html.Html {
+    let email_c: str = user.email.clone()
+    let role_c: str = user.role.clone()
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<section class='mt-2 sm:mt-4'>")
     b.raw_trusted("<div class='flex flex-wrap items-start justify-between gap-3'><div class='min-w-0'>")
@@ -237,14 +262,14 @@ pub fn authed_home_page(user_email: str, csrf: str, flash: Option<Flash>, total:
     b.close("h1")
     b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
     b.text("you are signed in as ")
-    b.text(user_email.clone())
+    b.text(email_c.clone())
     b.text(" — pick up where you left off.")
     b.close("p")
     b.raw_trusted("</div></div>")
     b.raw_trusted("<section class='mt-6 grid gap-3 sm:grid-cols-3' aria-label='overview'>")
     b.open("div", [("class", "rounded-2xl border border-border bg-card p-4 text-card-foreground")])
     b.open("span", [("class", "block text-xl font-bold tabular-nums text-foreground")])
-    b.u64(total)
+    b.u64(todo_count)
     b.close("span")
     b.open("span", [("class", "mt-0.5 block text-sm text-muted-foreground")])
     b.text("todos")
@@ -252,37 +277,27 @@ pub fn authed_home_page(user_email: str, csrf: str, flash: Option<Flash>, total:
     b.close("div")
     b.open("div", [("class", "rounded-2xl border border-border bg-card p-4 text-card-foreground")])
     b.open("span", [("class", "block text-xl font-bold tabular-nums text-foreground")])
-    b.u64(open_count)
+    b.u64(note_count)
     b.close("span")
     b.open("span", [("class", "mt-0.5 block text-sm text-muted-foreground")])
-    b.text("open")
+    b.text("notes")
     b.close("span")
     b.close("div")
     b.open("div", [("class", "rounded-2xl border border-border bg-card p-4 text-card-foreground")])
-    b.open("span", [("class", "block text-xl font-bold tabular-nums text-foreground")])
-    b.u64(total - open_count)
+    b.open("span", [("class", "block text-xl font-bold capitalize text-foreground")])
+    b.text(role_c.clone())
     b.close("span")
     b.open("span", [("class", "mt-0.5 block text-sm text-muted-foreground")])
-    b.text("done")
+    b.text("role")
     b.close("span")
     b.close("div")
     b.raw_trusted("</section>")
     b.raw_trusted("<div class='mt-3 grid gap-3 sm:grid-cols-3'>")
     quick_card(mut b, "/todos", "check-square", "todos", "capture, check off, repeat.")
-    b.open("div", [("class", "rounded-2xl border border-border bg-card p-5 text-left")])
-    b.raw_trusted("<span class='inline-flex h-9 w-9 items-center justify-center rounded-xl bg-foreground/[0.06] text-foreground'>")
-    b.raw_trusted(icon_svg("user", "h-[18px] w-[18px]"))
-    b.raw_trusted("</span>")
-    b.open("p", [("class", "mt-3 flex items-center gap-1.5 text-sm font-semibold text-foreground")])
-    b.text("account")
-    b.close("p")
-    b.open("p", [("class", "mt-1 truncate text-sm leading-relaxed text-muted-foreground")])
-    b.text(user_email.clone())
-    b.close("p")
-    b.close("div")
+    quick_card(mut b, "/profile", "user", "profile", "name, password, and account info.")
     b.raw_trusted("</div>")
     b.raw_trusted("</section>")
-    app_layout("home", user_email, "home", csrf, flash, b.finish())
+    app_layout("home", user, "home", csrf, flash, b.finish())
 }
 
 /// The swap region content for enhanced updates: the same fragment
@@ -355,7 +370,7 @@ pub fn todo_list_fragment(todos: Vec<Todo>, csrf: str, error: Option<str>) -> ht
     b.finish()
 }
 
-pub fn todos_page(user_email: str, csrf: str, flash: Option<Flash>, error: Option<str>, todos: Vec<Todo>, page: u64, total_pages: u64, open_count: u64) -> html.Html {
+pub fn todos_page(user: User, csrf: str, flash: Option<Flash>, error: Option<str>, todos: Vec<Todo>, page: u64, total_pages: u64, open_count: u64) -> html.Html {
     let frag: html.Html = todo_list_fragment(todos, csrf, .None)
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<section class='mt-2 sm:mt-4'>")
@@ -419,10 +434,10 @@ pub fn todos_page(user_email: str, csrf: str, flash: Option<Flash>, error: Optio
         b.raw_trusted("</nav>")
     }
     b.raw_trusted("</section>")
-    app_layout("todos", user_email, "todos", csrf, flash, b.finish())
+    app_layout("todos", user, "todos", csrf, flash, b.finish())
 }
 
-pub fn error_page(code: str, detail: str, user_email: Option<str>, csrf: str, flash: Option<Flash>) -> html.Html {
+pub fn error_page(code: str, detail: str, user: Option<User>, csrf: str, flash: Option<Flash>) -> html.Html {
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<div class='mx-auto mt-8 w-full max-w-sm text-center sm:mt-14'>")
     b.open("p", [("class", "mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-border bg-card text-xl font-bold text-muted-foreground tabular-nums"), ("aria-hidden", "true")])
@@ -436,5 +451,295 @@ pub fn error_page(code: str, detail: str, user_email: Option<str>, csrf: str, fl
     b.close("p")
     b.raw_trusted("<div class='mt-5'><a href='/' class='inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97]'>back home</a></div>")
     b.raw_trusted("</div>")
-    layout(code, user_email, csrf, flash, false, b.finish())
+    let body: html.Html = b.finish()
+    match user {
+        .Some(u) => app_layout(code.clone(), u, "home", csrf, flash, body),
+        .None => layout(code, .None, csrf, flash, false, body),
+    }
+}
+
+/// Profile page (fondasi-rust profile.html): account summary card,
+/// display-name form, and password-change form. Password change
+/// signs out every other session (handler enforces; copy says so).
+pub fn profile_page(user: User, csrf: str, flash: Option<Flash>, name_value: str, name_err: Option<str>, current_err: Option<str>, password_err: Option<str>, confirm_err: Option<str>) -> html.Html {
+    let display: str = display_name(user.name.clone(), user.email.clone())
+    let initial: str = initial_of_text(display.clone())
+    let email_c: str = user.email.clone()
+    let verified: bool = user.email_verified_at > 0i64
+    let is_admin: bool = user.role == "admin"
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div class='flex flex-wrap items-start justify-between gap-3'><div class='min-w-0'>")
+    b.open("h1", [("class", "text-2xl font-bold tracking-tight text-foreground sm:text-3xl")])
+    b.text("profile")
+    b.close("h1")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("manage your name, password, and account info.")
+    b.close("p")
+    b.raw_trusted("</div></div>")
+    b.raw_trusted("<div class='mt-6 flex flex-col gap-4'>")
+    // Summary card
+    b.raw_trusted("<div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'><div class='flex flex-wrap items-center gap-4'>")
+    b.open("span", [("class", "grid h-12 w-12 shrink-0 place-items-center rounded-full bg-primary text-base font-bold text-primary-foreground"), ("aria-hidden", "true")])
+    b.text(initial.clone())
+    b.close("span")
+    b.raw_trusted("<div class='min-w-0 flex-1'>")
+    b.open("p", [("class", "truncate text-base font-semibold text-foreground")])
+    b.text(display.clone())
+    b.close("p")
+    b.open("p", [("class", "truncate text-sm text-muted-foreground")])
+    b.text(email_c.clone())
+    b.close("p")
+    b.raw_trusted("</div>")
+    if verified {
+        b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-success'><span class='h-1.5 w-1.5 rounded-full bg-success' aria-hidden='true'></span>verified</span>")
+    } else {
+        b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-muted-foreground'><span class='h-1.5 w-1.5 rounded-full bg-border-strong' aria-hidden='true'></span>unverified</span>")
+    }
+    if is_admin {
+        b.raw_trusted("<span class='shrink-0 rounded-full bg-primary px-2.5 py-1 text-xs font-medium whitespace-nowrap text-primary-foreground'>admin</span>")
+    } else {
+        b.raw_trusted("<span class='shrink-0 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground'>user</span>")
+    }
+    b.raw_trusted("</div></div>")
+    // Display-name card
+    b.raw_trusted("<div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("display name")
+    b.close("h2")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("shown in the sidebar and menus. leave blank to fall back to your email.")
+    b.close("p")
+    b.open("form", [("method", "post"), ("action", "/profile"), ("novalidate", ""), ("class", "mt-4 flex flex-col gap-3")])
+    hidden_csrf(mut b, csrf)
+    text_field(mut b, "display name", "", "text", "name", name_value, "nickname", "optional", name_err)
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text("save profile")
+    b.close("button")
+    b.close("form")
+    b.raw_trusted("</div>")
+    // Password card
+    b.raw_trusted("<div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("password")
+    b.close("h2")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("change your password. your other sessions will be signed out.")
+    b.close("p")
+    b.open("form", [("method", "post"), ("action", "/profile/password"), ("novalidate", ""), ("class", "mt-4 flex flex-col gap-3")])
+    hidden_csrf(mut b, csrf)
+    b.raw_trusted("<input type='hidden' name='username' autocomplete='username' value='${attr_escape(email_c.clone())}'/>")
+    text_field(mut b, "current password", "", "password", "current_password", "", "current-password", "••••••••", current_err)
+    text_field(mut b, "new password ", "(min 8)", "password", "password", "", "new-password", "••••••••", password_err)
+    text_field(mut b, "confirm new password", "", "password", "password_confirm", "", "new-password", "••••••••", confirm_err)
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text("update password")
+    b.close("button")
+    b.close("form")
+    b.raw_trusted("</div></div></section>")
+    app_layout("profile", user, "profile", csrf, flash, b.finish())
+}
+
+/// Admin overview (fondasi-rust admin.html minus the mail-queue card:
+/// there is no jobs queue in Blood yet — mail is deferred with F).
+pub fn admin_page(users: Vec<User>, total: u64, user: User, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div><h1 class='text-2xl font-bold tracking-tight text-foreground sm:text-3xl'>admin</h1>")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("users and roles.")
+    b.close("p")
+    b.raw_trusted("</div>")
+    b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-4'><p class='text-xs font-medium tracking-wide text-muted-foreground uppercase'>total users</p><p class='mt-1 text-2xl font-bold tabular-nums tracking-tight text-foreground'>")
+    b.u64(total)
+    b.raw_trusted("</p></div>")
+    b.raw_trusted("<div class='mt-2 overflow-hidden rounded-2xl border border-border bg-card'>")
+    b.raw_trusted("<div class='border-b border-border bg-muted/60 px-4 py-3'><p class='text-xs leading-relaxed text-muted-foreground'>promote the first admin via SQL, then re-login:</p><code class='mt-1.5 block overflow-x-auto rounded-lg border border-border bg-card px-2.5 py-2 font-mono text-xs whitespace-nowrap text-foreground'>UPDATE users SET role='admin' WHERE email='you@example.com';</code></div>")
+    b.raw_trusted("<ul class='flex flex-col divide-y divide-border'>")
+    for row: User in users {
+        b.raw_trusted("<li class='flex items-center gap-3 px-4 py-2.5'>")
+        b.raw_trusted("<span class='grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground' aria-hidden='true'>")
+        b.raw_trusted(icon_svg("user", "h-4 w-4"))
+        b.raw_trusted("</span>")
+        b.open("span", [("class", "min-w-0 flex-1 truncate text-sm font-medium text-foreground")])
+        b.text(row.email.clone())
+        b.close("span")
+        if row.role == "admin" {
+            b.raw_trusted("<span class='shrink-0 rounded-full px-2.5 py-1 text-xs font-medium bg-primary text-primary-foreground'>admin</span>")
+        } else {
+            b.raw_trusted("<span class='shrink-0 rounded-full px-2.5 py-1 text-xs font-medium border border-border bg-card text-muted-foreground'>user</span>")
+        }
+        if row.email_verified_at > 0i64 {
+            b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-success'><span class='h-1.5 w-1.5 rounded-full bg-success' aria-hidden='true'></span>verified</span>")
+        } else {
+            b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground'><span class='h-1.5 w-1.5 rounded-full bg-border-strong' aria-hidden='true'></span>unverified</span>")
+        }
+        b.raw_trusted("</li>")
+    }
+    b.raw_trusted("</ul></div></section>")
+    app_layout("admin", user, "admin", csrf, flash, b.finish())
+}
+
+/// API keys settings (fondasi-rust api_keys.html): one-time raw key
+/// reveal, create form, suffix-only list with revoke.
+pub fn api_keys_page(tokens: Vec<ApiToken>, new_key: Option<str>, error: Option<str>, user: User, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div class='flex flex-wrap items-start justify-between gap-3'><div class='min-w-0'>")
+    b.open("h1", [("class", "text-2xl font-bold tracking-tight text-foreground sm:text-3xl")])
+    b.text("api keys")
+    b.close("h1")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("personal tokens for agents and scripts. a key is shown once, when it is created — afterwards only its suffix is listed. revoke any key to cut that device off immediately.")
+    b.close("p")
+    b.raw_trusted("</div></div>")
+    match error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    match new_key {
+        .Some(key) => {
+            b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+            b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+            b.text("save your new key now")
+            b.close("h2")
+            b.raw_trusted("<p class='mt-1 text-sm leading-relaxed text-muted-foreground'>it will not be shown again. use it as <span class='font-mono text-foreground'>Authorization: Bearer …</span></p>")
+            b.open("code", [("class", "mt-3 block overflow-x-auto rounded-xl border border-border bg-muted px-3.5 py-3 font-mono text-sm break-all text-foreground")])
+            b.text(key)
+            b.close("code")
+            b.raw_trusted("</div>")
+        }
+        .None => {}
+    }
+    b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("create a key")
+    b.close("h2")
+    b.open("form", [("method", "post"), ("action", "/settings/api-keys"), ("novalidate", ""), ("class", "mt-4 flex flex-col gap-3 sm:flex-row sm:items-end")])
+    hidden_csrf(mut b, csrf)
+    b.open("label", [("class", "flex flex-1 flex-col gap-1.5 text-sm")])
+    b.open("span", [("class", "font-medium text-foreground")])
+    b.text("name")
+    b.close("span")
+    b.void_element("input", [("class", "min-h-[44px] w-full rounded-full border border-border bg-background px-4 text-base text-foreground outline-none transition placeholder:text-muted-foreground focus:border-foreground/40 focus:ring-2 focus:ring-ring/40"), ("name", "name"), ("type", "text"), ("maxlength", "80"), ("placeholder", "ci runner, laptop agent, …")])
+    b.close("label")
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text("create key")
+    b.close("button")
+    b.close("form")
+    b.raw_trusted("</div>")
+    b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("your keys")
+    b.close("h2")
+    if tokens.len() == 0u64 {
+        b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>no keys yet. create one above, or approve a device login from your agent.</p>")
+    } else {
+        b.raw_trusted("<ul class='mt-3 flex flex-col divide-y divide-border'>")
+        for tok: ApiToken in tokens {
+            let created: str = fmt_date_ms(tok.created_at)
+            let last: str = token_last_used_text(tok.clone())
+            b.raw_trusted("<li class='flex items-center gap-3 py-3'><div class='min-w-0 flex-1'>")
+            b.open("p", [("class", "truncate text-sm font-medium text-foreground")])
+            b.text(tok.name.clone())
+            b.raw_trusted(" <span class='font-mono font-normal text-muted-foreground'>fondasi_••••")
+            b.text(tok.suffix.clone())
+            b.raw_trusted("</span></p>")
+            if last.len() == 0u64 {
+                b.open("p", [("class", "truncate text-xs text-muted-foreground")])
+                b.text("created ${created} · never used")
+                b.close("p")
+            } else {
+                b.open("p", [("class", "truncate text-xs text-muted-foreground")])
+                b.text("created ${created} · last used ${last}")
+                b.close("p")
+            }
+            b.raw_trusted("</div>")
+            b.open("form", [("method", "post"), ("action", "/settings/api-keys/${tok.id}/revoke"), ("class", "shrink-0")])
+            hidden_csrf(mut b, csrf)
+            b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] items-center justify-center rounded-full border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+            b.text("revoke")
+            b.close("button")
+            b.close("form")
+            b.raw_trusted("</li>")
+        }
+        b.raw_trusted("</ul>")
+    }
+    b.raw_trusted("</div></section>")
+    app_layout("api-keys", user, "api-keys", csrf, flash, b.finish())
+}
+
+/// Device approval page (fondasi-rust device.html): pending detail
+/// with approve/deny forms, or the decided/invalid terminal states.
+/// The raw key is never shown here — approval parks it for one poll.
+pub fn device_page(state: str, user_code: str, client_name: str, client_ip: str, user_agent: str, requested_ago: str, expires_in_min: i64, user: User, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'><div class='mx-auto w-full max-w-xl'><div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    match state.clone() {
+        "pending" => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("approve this device?")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>an agent or cli asked to act on your account. approving mints a personal api token for it — you can revoke it any time under <a href='/settings/api-keys' class='font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground'>api keys</a>. the key itself is never shown on this page.</p>")
+            b.raw_trusted("<dl class='mt-4 flex flex-col gap-2 text-sm'>")
+            b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>client</dt><dd class='min-w-0 truncate font-medium text-foreground'>")
+            b.text(client_name.clone())
+            b.raw_trusted("</dd></div>")
+            if client_ip.len() > 0u64 {
+                b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>requested from</dt><dd class='min-w-0 truncate text-foreground'>")
+                b.text(client_ip.clone())
+                b.raw_trusted("</dd></div>")
+            }
+            if user_agent.len() > 0u64 {
+                b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>user agent</dt><dd class='min-w-0 truncate text-foreground'>")
+                b.text(user_agent.clone())
+                b.raw_trusted("</dd></div>")
+            }
+            if requested_ago.len() > 0u64 {
+                b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>requested</dt><dd class='text-foreground'>")
+                b.text(requested_ago.clone())
+                b.raw_trusted("</dd></div>")
+            }
+            b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>code</dt><dd class='font-mono font-semibold tracking-widest text-foreground'>")
+            b.text(user_code.clone())
+            b.raw_trusted("</dd></div>")
+            b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>expires in</dt><dd class='text-foreground'>")
+            b.text("${expires_in_min} min")
+            b.raw_trusted("</dd></div></dl>")
+            b.open("form", [("method", "post"), ("action", "/device/approve"), ("class", "mt-5 flex flex-col gap-3 sm:flex-row")])
+            hidden_csrf(mut b, csrf)
+            b.void_element("input", [("type", "hidden"), ("name", "user_code"), ("value", user_code.clone())])
+            b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] flex-1 items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+            b.text("approve this device")
+            b.close("button")
+            b.close("form")
+            b.open("form", [("method", "post"), ("action", "/device/deny"), ("class", "mt-3")])
+            hidden_csrf(mut b, csrf)
+            b.void_element("input", [("type", "hidden"), ("name", "user_code"), ("value", user_code.clone())])
+            b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-border bg-background px-5 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+            b.text("deny")
+            b.close("button")
+            b.close("form")
+        }
+        "approved" => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("approved")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>the agent can now collect its token and continue. you can revoke it any time under <a href='/settings/api-keys' class='font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground'>api keys</a>.</p>")
+        }
+        "denied" => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("denied")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>this device login was denied. the agent will stop polling.</p>")
+        }
+        _ => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("code not valid")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>this code is unknown, already used, or expired. start the login again from your agent and it will print a fresh code.</p>")
+        }
+    }
+    b.raw_trusted("</div></div></section>")
+    app_layout("device", user, "device", csrf, flash, b.finish())
 }

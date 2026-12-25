@@ -27,13 +27,21 @@ fn fresh_csrf() -> (str, Option<str>) needs { std.sys.Random } {
     }
 }
 
-/// Double-submit check: the hidden form field must equal the cookie.
-/// Skipped outside prod (fondasi parity: dev stays frictionless, and
-/// tests exercise the prod path separately).
+/// Double-submit check: the hidden form field (or, for formless
+/// HTMX requests, the `X-CSRF-Token` header app.js sends via
+/// htmx:configRequest) must equal the cookie. Skipped outside prod
+/// (fondasi parity: dev stays frictionless, and tests exercise the
+/// prod path separately).
 pub fn csrf_ok(cfg: Config, req: http.Request, pairs: [(str, str)]) -> bool {
     if !cfg.is_prod() { return true }
     let .Some(header) = req.header("Cookie") else { return false }
     let .Some(cookie) = http.Cookie.get(header, CSRF_COOKIE) else { return false }
-    let .Some(field) = http.Form.get_view(pairs, "csrf_token") else { return false }
-    cookie.len() > 0u64 && ct_eq(cookie, field.to_owned())
+    let presented: str = match http.Form.get_view(pairs, "csrf_token") {
+        .Some(field) => field.to_owned(),
+        .None => match req.header("X-CSRF-Token") {
+            .Some(h) => h.clone(),
+            .None => "".clone(),
+        },
+    }
+    cookie.len() > 0u64 && presented.len() > 0u64 && ct_eq(cookie, presented)
 }

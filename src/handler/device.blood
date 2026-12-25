@@ -1,0 +1,266 @@
+/// Device authorization flow (RFC 8628): `/api/v1/device/start`
+/// creates a pending code, the signed-in user approves at `/device`,
+/// the agent polls `/api/v1/device/token` once to receive its named
+/// API token. The raw key is never shown in a browser — approval
+/// parks it for the single successful poll. Ported from
+/// fondasi-rust's handler/device.rs (statuses, codes, and error
+/// strings identical).
+namespace fondasi_blood
+
+pub const DEVICE_TTL_MS: i64 = 600000i64
+pub const POLL_INTERVAL_MS: i64 = 5000i64
+
+fn random_hex(bytes: u64) -> Option<str> needs { std.sys.Random } {
+    try {
+        .Some(std.enc.hex_str(std.sys.Random.bytes(bytes)?))
+    } catch {
+        _ => .None,
+    }
+}
+
+fn gen_user_code() -> Option<str> needs { std.sys.Random } {
+    try {
+        let alphabet: str = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        let ab: [u8] = alphabet
+        let raw: Vec<u8> = std.sys.Random.bytes(8u64)?
+        let out: str = ""
+        let i: u64 = 0u64
+        while i < 8u64 {
+            if i == 4u64 { out.push("-") }
+            let idx: u64 = (raw[i] % 32u8).to_u64()
+            out.push(alphabet[idx..idx + 1u64].clone())
+            let _ = ab
+            i = i + 1u64
+        }
+        .Some(out)
+    } catch {
+        _ => .None,
+    }
+}
+
+/// Accept codes with/without the dash, any case (agent prints, user types).
+fn normalize_user_code(s: str) -> str {
+    let cleaned: str = ""
+    for c: u32 in s.clone().chars() {
+        let up: u32 = if c >= 97u32 && c <= 122u32 { c - 32u32 } else { c }
+        if (up >= 65u32 && up <= 90u32) || (up >= 48u32 && up <= 57u32) {
+            cleaned.push_char(std.text.Char(up))
+        }
+    }
+    if cleaned.len() == 8u64 {
+        "${cleaned[0..4].clone()}-${cleaned[4..8].clone()}"
+    } else {
+        cleaned
+    }
+}
+
+fn sanitize_client_name(raw: str) -> str {
+    let kept: str = ""
+    for c: u32 in raw.clone().chars() {
+        if c >= 32u32 && c != 127u32 {
+            kept.push_char(std.text.Char(c))
+        }
+    }
+    let taken: str = truncate_chars(trim_str(kept), 80u64)
+    let out: str = trim_str(taken)
+    if out.len() == 0u64 { "Unnamed device".clone() } else { out }
+}
+
+fn state_for(row: DeviceCode, now: i64) -> str {
+    if now > row.expires_at {
+        "invalid".clone()
+    } else {
+        match row.status.clone() {
+            "pending" => "pending".clone(),
+            "approved" => "approved".clone(),
+            "denied" => "denied".clone(),
+            _ => "invalid".clone(),
+        }
+    }
+}
+
+fn ago_text(created_at: i64, now: i64) -> str {
+    let ago: i64 = now - (if created_at < now { created_at } else { now })
+    let secs: i64 = ago / 1000i64
+    if secs < 60i64 {
+        "just now".clone()
+    } else if secs < 3600i64 {
+        "${secs / 60i64} min ago"
+    } else {
+        "${secs / 3600i64} h ago"
+    }
+}
+
+fn render_device_page(cfg: Config, req: http.Request, user: User, state: str, row: Option<DeviceCode>, code: str) -> http.Response needs { std.sys.Clock, std.sys.Random } {
+    let now: i64 = now_ms()
+    let (client_name, client_ip, user_agent, requested_ago, expires_in_min, user_code): (str, str, str, str, i64, str) = match row {
+        .Some(d) => {
+            let mins: i64 = (d.expires_at - now + 59999i64) / 60000i64
+            let mins2: i64 = if mins > 0i64 { mins } else { 0i64 }
+            (d.client_name.clone(), d.client_ip.clone(), d.user_agent.clone(), ago_text(d.created_at, now), mins2, d.user_code.clone())
+        }
+        .None => ("".clone(), "".clone(), "".clone(), "".clone(), 0i64, code.clone()),
+    }
+    let (csrf, set_cookie) = ensure_csrf(req)
+    let page: html.Html = device_page(state, user_code, client_name, client_ip, user_agent, requested_ago, expires_in_min, user, csrf.clone(), read_flash(req))
+    with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+}
+
+pub fn device_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/device"),
+        .Some(user) => {
+            let code: str = normalize_user_code(query_param(req, "code"))
+            let row: Option<DeviceCode> = find_device_by_user_code(cfg.db_path, code.clone())?
+            let state: str = match row.clone() {
+                .Some(d) => state_for(d, now_ms()),
+                .None => "invalid".clone(),
+            }
+            render_device_page(cfg, req, user, state, row, code)
+        }
+    }
+}
+
+pub fn device_approve_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/device"),
+        .Some(user) => {
+            let code: str = normalize_user_code(form_field(pairs, "user_code"))
+            let row: Option<DeviceCode> = find_device_by_user_code(cfg.db_path, code.clone())?
+            match row.clone() {
+                .None => render_device_page(cfg, req, user, "invalid".clone(), .None, code),
+                .Some(d) => {
+                    let state: str = state_for(d.clone(), now_ms())
+                    if state != "pending" {
+                        return render_device_page(cfg, req, user, state, row, code)
+                    }
+                    match new_raw_token() {
+                        .None => render_device_page(cfg, req, user, "invalid".clone(), row, code),
+                        .Some(raw) => {
+                            let now: i64 = now_ms()
+                            let hash: str = hash_token(raw.clone())
+                            let suffix: str = token_suffix_of(raw.clone())
+                            let ok: bool = approve_device_mint_via(wsink, d.id, user.id, d.client_name.clone(), hash, suffix, raw, now, now)
+                            if !ok {
+                                return render_device_page(cfg, req, user, "invalid".clone(), row, code)
+                            }
+                            let row2: Option<DeviceCode> = find_device_by_user_code(cfg.db_path, code.clone())?
+                            render_device_page(cfg, req, user, "approved".clone(), row2, code)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn device_deny_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/device"),
+        .Some(user) => {
+            let code: str = normalize_user_code(form_field(pairs, "user_code"))
+            let row: Option<DeviceCode> = find_device_by_user_code(cfg.db_path, code.clone())?
+            match row.clone() {
+                .Some(d) => {
+                    if state_for(d.clone(), now_ms()) == "pending" {
+                        let _ = deny_device_via(wsink, d.id)
+                    }
+                }
+                .None => {}
+            }
+            let row2: Option<DeviceCode> = find_device_by_user_code(cfg.db_path, code.clone())?
+            let state: str = match row2.clone() {
+                .Some(d) => state_for(d, now_ms()),
+                .None => "invalid".clone(),
+            }
+            render_device_page(cfg, req, user, state, row2, code)
+        }
+    }
+}
+
+pub fn device_start_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    let body: str = body_text_of(req)
+    let name: str = sanitize_client_name(match json_str_field(body.clone(), "client_name") {
+        .Some(v) => v,
+        .None => "".clone(),
+    })
+    let ip: str = real_ip(cfg, req)
+    let ua: str = truncate_chars(match req.header("User-Agent") {
+        .Some(v) => v.clone(),
+        .None => "".clone(),
+    }, 200u64)
+    let now: i64 = now_ms()
+    let _ = purge_devices_via(wsink, now)
+    let base: str = cfg.base_url.clone()
+    let base_trimmed: str = base.clone()
+    while base_trimmed.ends_with("/") {
+        base_trimmed = base_trimmed[0..base_trimmed.len() - 1u64].clone()
+    }
+    let attempt: u64 = 0u64
+    while attempt < 5u64 {
+        attempt = attempt + 1u64
+        match random_hex(24u64) {
+            .Some(raw_code) => {
+                match gen_user_code() {
+                    .Some(user_code) => {
+                        let hash: str = hash_token(raw_code.clone())
+                        if create_device_code_via(wsink, hash, user_code.clone(), name.clone(), ip.clone(), ua.clone(), now + DEVICE_TTL_MS, now) {
+                            return json_response(200u16, "{\"success\":true,\"device_code\":\"${raw_code}\",\"user_code\":\"${user_code}\",\"verification_url\":\"${base_trimmed}/device?code=${user_code}\",\"expires_in\":600,\"interval\":5}")
+                        }
+                    }
+                    .None => {}
+                }
+            }
+            .None => {}
+        }
+    }
+    json_err_response(500u16, "could not start device flow")
+}
+
+pub fn device_token_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    let body: str = body_text_of(req)
+    let device_code: str = match json_str_field(body.clone(), "device_code") {
+        .Some(v) => trim_str(v),
+        .None => "".clone(),
+    }
+    if device_code.len() == 0u64 {
+        return json_err_response(400u16, "invalid device_code")
+    }
+    let now: i64 = now_ms()
+    let hash: str = hash_token(device_code.clone())
+    let row: Option<DeviceCode> = find_device_by_hash(cfg.db_path, hash)?
+    match row.clone() {
+        .None => json_err_response(400u16, "expired_token"),
+        .Some(d) => {
+            if now > d.expires_at {
+                let _ = purge_devices_via(wsink, now)
+                return json_err_response(400u16, "expired_token")
+            }
+            match d.status.clone() {
+                "pending" => {
+                    let slow: bool = d.last_polled_at > 0i64 && now - d.last_polled_at < POLL_INTERVAL_MS
+                    let _ = mark_device_polled_via(wsink, d.id, now)
+                    if slow {
+                        json_err_response(429u16, "slow_down")
+                    } else {
+                        json_err_response(428u16, "authorization_pending")
+                    }
+                }
+                "denied" => {
+                    let _ = delete_device_via(wsink, d.id)
+                    json_err_response(400u16, "access_denied")
+                }
+                "approved" => {
+                    match consume_device_key_via(wsink, d.id) {
+                        .Some(raw) => {
+                            let esc: str = json_escape(raw.clone())
+                            json_response(200u16, "{\"success\":true,\"access_token\":\"${esc}\",\"api_key\":\"${esc}\",\"token_type\":\"Bearer\"}")
+                        }
+                        .None => json_err_response(400u16, "expired_token"),
+                    }
+                }
+                _ => json_err_response(400u16, "expired_token"),
+            }
+        }
+    }
+}

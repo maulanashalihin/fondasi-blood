@@ -27,13 +27,6 @@ fn server_error() -> http.Response {
     http.Response.html(500u16, error_page("500", "Something went wrong.", .None, "", .None))
 }
 
-fn email_of(user: Option<User>) -> Option<str> {
-    match user {
-        .Some(u) => .Some(u.email.clone()),
-        .None => .None,
-    }
-}
-
 fn with_csrf_cookie(cfg: Config, move resp: http.Response, set_cookie: Option<str>) -> http.Response {
     match set_cookie {
         .Some(token) => with_cookie(move resp, cookie_header(cfg, CSRF_COOKIE, token, 2592000u64)),
@@ -83,7 +76,7 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
     let pairs: Vec<(str, str)> = if is_post { form_pairs(req) } else { Vec.new() }
     if is_post && !csrf_ok(cfg, req, pairs) {
         let (csrf, set_cookie) = ensure_csrf(req)
-        return with_csrf_cookie(cfg, http.Response.html(400u16, error_page("400", "Invalid form token — reload the page and try again.", email_of(current_user(cfg.db_path, req)?), csrf, read_flash(req))), set_cookie)
+        return with_csrf_cookie(cfg, http.Response.html(400u16, error_page("400", "Invalid form token — reload the page and try again.", current_user(cfg.db_path, req)?, csrf, read_flash(req))), set_cookie)
     }
 
     match req.route_id() {
@@ -104,6 +97,16 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         14u32 => healthz_route(cfg)?,
         15u32 => favicon_hashed_route(),
         16u32 => theme_route(),
+        17u32 => profile_page_route(cfg, mut req)?,
+        18u32 => profile_update_name_route(cfg, wsink, mut req, pairs)?,
+        19u32 => profile_update_password_route(cfg, wsink, mut req, pairs)?,
+        20u32 => admin_page_route(cfg, mut req)?,
+        21u32 => api_keys_page_route(cfg, mut req)?,
+        22u32 => api_keys_create_route(cfg, wsink, mut req, pairs)?,
+        23u32 => api_keys_revoke_route(cfg, wsink, mut req)?,
+        24u32 => device_page_route(cfg, mut req)?,
+        25u32 => device_approve_route(cfg, wsink, mut req, pairs)?,
+        26u32 => device_deny_route(cfg, wsink, mut req, pairs)?,
         _ => http.Response.status(404u16),
     }
 }
@@ -142,6 +145,16 @@ fn register_app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(http.Method.Get, asset_path("favicon", "svg", FAVICON_SVG), 15u32)?
     b.add(http.Method.Get, "/healthz", 14u32)?
     b.add(http.Method.Get, asset_path("theme", "js", THEME_JS), 16u32)?
+    b.add(http.Method.Get, "/profile", 17u32)?
+    b.add(http.Method.Post, "/profile", 18u32)?
+    b.add(http.Method.Post, "/profile/password", 19u32)?
+    b.add(http.Method.Get, "/admin", 20u32)?
+    b.add(http.Method.Get, "/settings/api-keys", 21u32)?
+    b.add(http.Method.Post, "/settings/api-keys", 22u32)?
+    b.add(http.Method.Post, "/settings/api-keys/{id}/revoke", 23u32)?
+    b.add(http.Method.Get, "/device", 24u32)?
+    b.add(http.Method.Post, "/device/approve", 25u32)?
+    b.add(http.Method.Post, "/device/deny", 26u32)?
 }
 
 /// Production reactor side: health + static assets inline, everything
@@ -165,6 +178,16 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
         b.add_with_plan(http.Method.Get, asset_path("favicon", "svg", FAVICON_SVG), 15u32, http.BodyPlan.Discard)?
         b.add_with_plan(http.Method.Get, "/healthz", 14u32, http.BodyPlan.Worker {})?
         b.add_with_plan(http.Method.Get, asset_path("theme", "js", THEME_JS), 16u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/profile", 17u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/profile", 18u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/profile/password", 19u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/admin", 20u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/settings/api-keys", 21u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/settings/api-keys", 22u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/settings/api-keys/{id}/revoke", 23u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/device", 24u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/device/approve", 25u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/device/deny", 26u32, http.BodyPlan.Worker {})?
     }
 
     fn handle(meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {

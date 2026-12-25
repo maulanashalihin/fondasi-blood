@@ -226,11 +226,18 @@ test "login rejects wrong password and accepts the right one" {
                     .Some(user) => {
 
                 let bad: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=wrongwrong")
-                assert bad.status == 401u16
-                assert body_text(bad).contains("invalid email or password")
+                assert bad.status == 200u16
+                assert body_text(bad).contains("wrong email or password")
 
                 let ghost: http.Response = http.call(http.Method.Post, "/login", "", "email=nobody@example.com&password=hunter2hunter2")
-                assert ghost.status == 401u16
+                assert ghost.status == 200u16
+                assert body_text(ghost).contains("wrong email or password")
+
+                // Shape errors stay per-field (fondasi-rust parity).
+                let shape: http.Response = http.call(http.Method.Post, "/login", "", "email=not-an-email&password=")
+                assert shape.status == 200u16
+                assert body_text(shape).contains("email invalid")
+                assert body_text(shape).contains("password required")
 
                 let ok: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=hunter2hunter2")
                 assert ok.status == 303u16

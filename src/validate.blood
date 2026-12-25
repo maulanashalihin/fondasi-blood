@@ -2,26 +2,173 @@
 /// validate shape here first, then touch the database. These checks
 /// do not replace SQL owner-scoping — they keep obviously bad input
 /// out of the store and give forms a friendly error to re-render.
+/// Lengths count Unicode scalar values (chars), like Rust's
+/// `chars().count()`; whitespaces-only is empty (Rust `required`).
 namespace fondasi_blood
 
+pub fn char_len(s: str) -> u64 {
+    let n: u64 = 0u64
+    for c: u32 in s.chars() {
+        let _ = c
+        n = n + 1u64
+    }
+    n
+}
+
+/// ASCII-whitespace trim (Rust trims Unicode whitespace; form inputs
+/// are effectively ASCII-whitespace at the edges in practice).
+pub fn trim_str(s: str) -> str {
+    let b: [u8] = s
+    let lo: u64 = 0u64
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32u8 || b[lo] == 9u8 || b[lo] == 10u8 || b[lo] == 13u8) {
+        lo = lo + 1u64
+    }
+    while hi > lo && (b[hi - 1u64] == 32u8 || b[hi - 1u64] == 9u8 || b[hi - 1u64] == 10u8 || b[hi - 1u64] == 13u8) {
+        hi = hi - 1u64
+    }
+    s[lo..hi].clone()
+}
+
+pub fn required(v: str) -> bool {
+    trim_str(v).len() > 0u64
+}
+
+/// First `n` Unicode scalar values of `s` (Rust `truncate` semantics
+/// made char-safe; register names truncate silently).
+pub fn truncate_chars(s: str, n: u64) -> str {
+    let out: str = ""
+    let taken: u64 = 0u64
+    for c: u32 in s.chars() {
+        if taken >= n { break }
+        out.push_char(std.text.Char(c))
+        taken = taken + 1u64
+    }
+    out
+}
+
+fn rindex_of_byte(s: str, byte: u8) -> Option<u64> {
+    let b: [u8] = s
+    let i: u64 = b.len()
+    while i > 0u64 {
+        if b[i - 1u64] == byte { return .Some(i - 1u64) }
+        i = i - 1u64
+    }
+    .None
+}
+
+/// Pragmatic email format check, not RFC-complete (Rust `is_email`):
+/// trimmed length 3..254 bytes, no spaces, an `@` with text on both
+/// sides, and a dot inside the domain that is neither first nor last.
 pub fn valid_email(email: str) -> bool {
-    let eb: [u8] = email
-    if eb.len() < 3u64 || eb.len() > 254u64 { return false }
-    let .Some(at) = index_of_str(email, "@") else { return false }
-    if at == 0u64 || at + 1u64 >= eb.len() { return false }
+    let v: str = trim_str(email)
+    let vb: [u8] = v
+    if vb.len() < 3u64 || vb.len() > 254u64 { return false }
     let i: u64 = 0u64
-    while i < eb.len() {
-        let c: u8 = eb[i]
-        if c <= 32u8 || c == 127u8 { return false }
+    while i < vb.len() {
+        if vb[i] == 32u8 { return false }
         i = i + 1u64
     }
-    true
+    let .Some(at) = rindex_of_byte(v.clone(), 64u8) else { return false }
+    if at < 1u64 || at == vb.len() - 1u64 { return false }
+    let rest: str = v[at + 1u64..v.len()].clone()
+    let .Some(dot) = rindex_of_byte(rest.clone(), 46u8) else { return false }
+    let rb: [u8] = rest
+    dot > 0u64 && dot < rb.len() - 1u64
+}
+
+/// Deterministic binary-payload check (ported from fondasi-rust,
+/// itself from slugpost-rust): heavy control-char or U+FFFD load
+/// means a file's raw bytes were submitted as text. ESC is exempt
+/// (ANSI colour codes are legitimate).
+pub fn looks_like_binary(content: str) -> bool {
+    let ctrl: u64 = 0u64
+    let repl: u64 = 0u64
+    let n: u64 = 0u64
+    for c: u32 in content.chars() {
+        n = n + 1u64
+        if c == 65533u32 {
+            repl = repl + 1u64
+        } else if ((c < 32u32 && c != 10u32 && c != 13u32 && c != 9u32 && c != 27u32) || c == 127u32) {
+            ctrl = ctrl + 1u64
+        }
+    }
+    (repl >= 20u64 && repl * 100u64 > n) || (ctrl >= 20u64 && ctrl * 20u64 > n)
+}
+
+/// Register password rule (Rust `password_change` password field):
+/// required, min 8 chars, max 200 chars. "" = valid.
+pub fn password_error(password: str) -> str {
+    if !required(password.clone()) {
+        "password required".clone()
+    } else if char_len(password.clone()) < 8u64 {
+        "password min 8".clone()
+    } else if char_len(password.clone()) > 200u64 {
+        "password too long (max 200)".clone()
+    } else {
+        "".clone()
+    }
+}
+
+/// Register form errors (email, password) — Rust `validate::register`.
+pub fn register_errors(email: str, password: str) -> (str, str) {
+    let email_err: str = if !required(email.clone()) {
+        "email required".clone()
+    } else if char_len(email.clone()) > 254u64 {
+        "email too long (max 254)".clone()
+    } else if !valid_email(email.clone()) {
+        "email invalid".clone()
+    } else {
+        "".clone()
+    }
+    (email_err, password_error(password))
+}
+
+/// Login shape errors (email, password) — Rust `validate::login_format`.
+/// Wrong credentials stay a top-level error so login never leaks which
+/// field failed.
+pub fn login_format_errors(email: str, password: str) -> (str, str) {
+    let email_err: str = if !required(email.clone()) {
+        "email required".clone()
+    } else if !valid_email(email.clone()) {
+        "email invalid".clone()
+    } else {
+        "".clone()
+    }
+    let password_err: str = if !required(password.clone()) { "password required".clone() } else { "".clone() }
+    (email_err, password_err)
+}
+
+/// Todo title error (Rust `validate::todo`), "" = valid.
+pub fn title_error(title: str) -> str {
+    if !required(title.clone()) {
+        "title required".clone()
+    } else if char_len(title.clone()) > 200u64 {
+        "title too long (max 200)".clone()
+    } else if looks_like_binary(title.clone()) {
+        "title appears to be binary data, not text".clone()
+    } else {
+        "".clone()
+    }
+}
+
+/// Note (title, body) errors — Rust `validate::note`.
+pub fn note_errors(title: str, body: str) -> (str, str) {
+    let title_err: str = title_error(title.clone())
+    let body_err: str = if char_len(body.clone()) > 5000u64 {
+        "body too long (max 5000)".clone()
+    } else if looks_like_binary(body.clone()) {
+        "body appears to be binary data, not text".clone()
+    } else {
+        "".clone()
+    }
+    (title_err, body_err)
 }
 
 pub fn valid_password(password: str) -> bool {
-    password.len() >= 8u64 && password.len() <= 256u64
+    password_error(password).len() == 0u64
 }
 
 pub fn valid_title(title: str) -> bool {
-    title.len() >= 1u64 && title.len() <= 200u64
+    title_error(title).len() == 0u64
 }

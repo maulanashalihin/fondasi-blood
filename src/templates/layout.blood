@@ -78,6 +78,7 @@ pub fn icon_svg(name: str, cls: str) -> str {
         "logout" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'></path><polyline points='16 17 11 12 16 7'></polyline><line x1='21' x2='9' y1='12' y2='12'></line></svg>",
         "chevron-down" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg>",
         "bell" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'></path><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'></path></svg>",
+        "key" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4'/></svg>",
         _ => "",
     }
 }
@@ -238,15 +239,7 @@ pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<Flas
     b.finish()
 }
 
-fn initial_of(email: str) -> str {
-    let eb: [u8] = email
-    if eb.len() == 0u64 { return "?" }
-    let code: u32 = eb[0].to_u32()
-    if code >= 97u32 && code <= 122u32 { code = code - 32u32 }
-    let out: str = ""
-    out.push_char(std.text.Char(code))
-    out
-}
+
 
 fn sb_link(mut b: html.Buffer, href: str, icon: str, label: str, active: bool) {
     let attrs: Vec<(str, str)> = [
@@ -267,10 +260,15 @@ fn sb_link(mut b: html.Buffer, href: str, icon: str, label: str, active: bool) {
     b.close("a")
 }
 
-fn sidebar_nav(mut b: html.Buffer, active: str) {
+fn sidebar_nav(mut b: html.Buffer, active: str, is_admin: bool) {
     b.raw_trusted("<div class='px-3'><nav class='flex flex-col gap-1' aria-label='Primary'>")
     sb_link(mut b, "/", "home", "home", active == "home")
     sb_link(mut b, "/todos", "check-square", "todos", active == "todos")
+    sb_link(mut b, "/profile", "user", "profile", active == "profile")
+    sb_link(mut b, "/settings/api-keys", "key", "api keys", active == "api-keys")
+    if is_admin {
+        sb_link(mut b, "/admin", "shield", "admin", active == "admin")
+    }
     b.raw_trusted("</nav></div>")
 }
 
@@ -280,17 +278,20 @@ fn sidebar_nav(mut b: html.Buffer, active: str) {
 /// settings) belong here — one home for them, never extra footer
 /// buttons. State is a local Alpine x-data (open/close + outside
 /// click + Escape), exactly as in fondasi-rust.
-fn account_menu(mut b: html.Buffer, user_email: str, csrf: str) {
+fn account_menu(mut b: html.Buffer, display: str, email: str, initial: str, is_admin: bool, csrf: str) {
     b.raw_trusted("<div class='relative' x-data=\"{ open: false }\" @click.outside=\"open = false\" @keydown.escape.window=\"open = false\">")
     // NOTE: html.Buffer.open drops @-prefixed attribute names, so
     // Alpine @click handlers must go through raw_trusted markup.
-    b.raw_trusted("<button type=\"button\" id=\"account-toggle\" class=\"beui-sidebar-link w-full text-left\" aria-haspopup=\"menu\" @click=\"open = !open\" :aria-expanded=\"open.toString()\" aria-label=\"Account: ${user_email.clone()}\">")
+    b.raw_trusted("<button type=\"button\" id=\"account-toggle\" class=\"beui-sidebar-link w-full text-left\" aria-haspopup=\"menu\" @click=\"open = !open\" :aria-expanded=\"open.toString()\" aria-label=\"Account: ${display.clone()}\">")
     b.open("span", [("class", "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground"), ("aria-hidden", "true")])
-    b.text(initial_of(user_email.clone()))
+    b.text(initial)
     b.close("span")
     b.raw_trusted("<span class='beui-sidebar-label min-w-0 flex-1'>")
     b.open("span", [("class", "block truncate text-sm font-medium text-foreground")])
-    b.text(user_email.clone())
+    b.text(display.clone())
+    b.close("span")
+    b.open("span", [("class", "block truncate text-xs text-muted-foreground")])
+    b.text(email.clone())
     b.close("span")
     b.raw_trusted("</span>")
     b.raw_trusted("<span class='beui-sidebar-label inline-flex shrink-0 text-muted-foreground transition-transform duration-200' :class=\"open ? 'rotate-180' : ''\">")
@@ -298,35 +299,56 @@ fn account_menu(mut b: html.Buffer, user_email: str, csrf: str) {
     b.raw_trusted("</span>")
     b.close("button")
     b.raw_trusted("<div role='menu' aria-label='Account' x-show=\"open\" x-cloak x-transition:enter=\"menu-enter\" x-transition:enter-start=\"menu-start\" x-transition:enter-end=\"menu-end\" x-transition:leave=\"menu-enter\" x-transition:leave-start=\"menu-end\" x-transition:leave-end=\"menu-start\" class='absolute bottom-full left-0 z-20 mb-2 w-60 origin-bottom-left overflow-hidden rounded-2xl border border-border bg-background p-2 text-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none'>")
-    b.raw_trusted("<div class='px-3 py-1.5'><span class='block truncate text-sm font-semibold'>")
-    b.text(user_email.clone())
-    b.raw_trusted("</span></div>")
+    b.raw_trusted("<div class='px-3 py-1.5'>")
+    b.open("span", [("class", "block truncate text-sm font-semibold")])
+    b.text(display.clone())
+    b.close("span")
+    b.open("span", [("class", "block truncate text-xs font-normal text-muted-foreground")])
+    b.text(email.clone())
+    b.close("span")
+    b.raw_trusted("</div>")
+    b.raw_trusted("<hr class='-mx-2 my-1 h-px border-0 bg-border'/>")
+    b.open("a", [("href", "/profile"), ("role", "menuitem"), ("class", "relative flex w-full select-none items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-foreground outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-foreground")])
+    b.raw_trusted(icon_svg("user", "h-4 w-4 shrink-0"))
+    b.text("profile")
+    b.close("a")
+    if is_admin {
+        b.open("a", [("href", "/admin"), ("role", "menuitem"), ("class", "relative flex w-full select-none items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-foreground outline-none transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-foreground")])
+        b.raw_trusted(icon_svg("shield", "h-4 w-4 shrink-0"))
+        b.text("admin")
+        b.close("a")
+    }
+    b.raw_trusted("<hr class='-mx-2 my-1 h-px border-0 bg-border'/>")
     logout_form(mut b, csrf, "", "relative flex w-full select-none items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-foreground", true)
     b.raw_trusted("</div></div>")
 }
 
-fn sidebar_content(mut b: html.Buffer, user_email: str, csrf: str, active: str) {
+fn sidebar_content(mut b: html.Buffer, display: str, email: str, initial: str, is_admin: bool, csrf: str, active: str) {
     b.raw_trusted("<div class='px-3 pt-4 pb-2'>")
     brand_lockup(mut b)
     b.raw_trusted("</div>")
     b.raw_trusted("<p class='beui-sidebar-label px-6 pt-3 pb-2 text-xs font-medium tracking-wider text-muted-foreground uppercase'>menu</p>")
-    sidebar_nav(mut b, active.clone())
+    sidebar_nav(mut b, active.clone(), is_admin)
     b.raw_trusted("<div class='mt-auto px-3 pb-3'>")
-    account_menu(mut b, user_email, csrf)
+    account_menu(mut b, display, email, initial, is_admin, csrf)
     b.raw_trusted("</div>")
 }
 
 /// Authed shell: fixed sidebar on desktop, drawer + sticky topbar on
 /// mobile (fondasi-rust's _sidebar/_drawer/_authed_header + toast
 /// stack; account dropdown + sidebar collapse included).
-pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Option<Flash>, body: html.Html) -> html.Html {
+pub fn app_layout(title: str, user: User, active: str, csrf: str, flash: Option<Flash>, body: html.Html) -> html.Html {
+    let display: str = display_name(user.name.clone(), user.email.clone())
+    let initial: str = initial_of_text(display.clone())
+    let email_c: str = user.email.clone()
+    let is_admin: bool = user.role == "admin"
     let b: html.Buffer = head_block(title, csrf)
     b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
     b.raw_trusted("<div id='global-loading' class='htmx-indicator pointer-events-none fixed left-1/2 top-3 z-50 -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur' role='status'><span class='inline-block h-3 w-3 animate-spin rounded-full border-2 border-border border-t-foreground' aria-hidden='true'></span>loading…</div>")
     b.raw_trusted("<div class='beui-sidebar-content' x-data=\"fondasiShell\" x-effect=\"document.body.classList.toggle('overflow-hidden', drawer)\" @keydown.escape.window=\"drawer = false\">")
     b.raw_trusted("<aside class='beui-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-background lg:flex' aria-label='Sidebar'>")
-    sidebar_content(mut b, user_email.clone(), csrf, active.clone())
+    sidebar_content(mut b, display.clone(), email_c.clone(), initial.clone(), is_admin, csrf, active.clone())
     b.raw_trusted("</aside>")
     b.raw_trusted("<div class='fixed inset-0 z-50 lg:hidden' x-show=\"drawer\" x-cloak>")
     b.raw_trusted("<div class='absolute inset-0 bg-black/50' @click=\"drawer = false; $$nextTick(() => $$refs.menuToggle?.focus())\" aria-hidden='true' x-show=\"drawer\" x-transition:enter=\"fade-enter\" x-transition:enter-start=\"fade-start\" x-transition:enter-end=\"fade-end\" x-transition:leave=\"fade-enter\" x-transition:leave-start=\"fade-end\" x-transition:leave-end=\"fade-start\"></div>")
@@ -337,14 +359,16 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
     b.raw_trusted(icon_svg("x", "h-5 w-5"))
     b.close("button")
     b.raw_trusted("</div>")
-    sidebar_nav(mut b, active.clone())
+    sidebar_nav(mut b, active.clone(), is_admin)
     b.raw_trusted("<div class='mt-auto border-t border-border p-3'>")
     b.raw_trusted("<div class='flex items-center gap-3 rounded-xl px-3 py-2'>")
     b.open("span", [("class", "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground"), ("aria-hidden", "true")])
-    b.text(initial_of(user_email.clone()))
+    b.text(initial.clone())
     b.close("span")
     b.raw_trusted("<span class='min-w-0 flex-1'><span class='block truncate text-sm font-medium text-foreground'>")
-    b.text(user_email.clone())
+    b.text(display.clone())
+    b.raw_trusted("</span><span class='block truncate text-xs text-muted-foreground'>")
+    b.text(email_c.clone())
     b.raw_trusted("</span></span></div>")
     logout_form(mut b, csrf, "px-1 pb-1", "flex min-h-[44px] w-full items-center rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-foreground", false)
     b.raw_trusted("</div>")

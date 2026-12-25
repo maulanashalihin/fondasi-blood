@@ -1,0 +1,96 @@
+/// Profile handlers (fondasi-rust handler/profile.rs parity):
+/// display-name update and password change. Password change revokes
+/// every other session (the current one survives), exactly like Rust.
+namespace fondasi_blood
+
+fn text500(move msg: str) -> http.Response {
+    http.Response.text(500u16, move msg)
+}
+
+pub fn profile_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/profile"),
+        .Some(user) => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            let name_value: str = user.name.clone()
+            let page: html.Html = profile_page(user, csrf, read_flash(req), name_value, .None, .None, .None, .None)
+            with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+        }
+    }
+}
+
+pub fn profile_update_name_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/profile"),
+        .Some(user) => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            let name: str = trim_str(form_field(pairs, "name"))
+            if char_len(name.clone()) > 60u64 {
+                let page: html.Html = profile_page(user, csrf.clone(), read_flash(req), name.clone(), .Some("name too long (max 60)".clone()), .None, .None, .None)
+                return with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+            }
+            if !update_user_name_via(wsink, user.id, name) {
+                return text500("profile update failed")
+            }
+            with_flash(cfg, redirect303("/profile"), "success", "Profile updated.")
+        }
+    }
+}
+
+fn opt_of(s: str) -> Option<str> {
+    if s.len() > 0u64 { .Some(s.clone()) } else { .None }
+}
+
+pub fn profile_update_password_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/profile"),
+        .Some(user) => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            let current_pw: str = form_field(pairs, "current_password")
+            let new_pw: str = form_field(pairs, "password")
+            let confirm_pw: str = form_field(pairs, "password_confirm")
+            let has_password: bool = user.pass_hash.len() > 0u64
+            let current_err: str = if has_password {
+                if !required(current_pw.clone()) {
+                    "current password required".clone()
+                } else if !verify_password(current_pw.clone(), user.pass_hash.clone()) {
+                    "current password wrong".clone()
+                } else {
+                    "".clone()
+                }
+            } else {
+                "".clone()
+            }
+            let password_err: str = password_error(new_pw.clone())
+            let confirm_err: str = if !required(confirm_pw.clone()) {
+                "password confirm required".clone()
+            } else if confirm_pw != new_pw {
+                "passwords do not match".clone()
+            } else {
+                "".clone()
+            }
+            if current_err.len() > 0u64 || password_err.len() > 0u64 || confirm_err.len() > 0u64 {
+                let name_value: str = user.name.clone()
+                let page: html.Html = profile_page(user, csrf.clone(), read_flash(req), name_value, .None, opt_of(current_err), opt_of(password_err), opt_of(confirm_err))
+                return with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+            }
+            match hash_password(new_pw.clone()) {
+                .None => text500("hash fail"),
+                .Some(hash) => {
+                    if !update_user_password_via(wsink, user.id, hash) {
+                        return text500("password update failed")
+                    }
+                    let current_hash: str = match req.header("Cookie") {
+                        .Some(header) => match http.Cookie.get(header, SESSION_COOKIE) {
+                            .Some(raw) => hash_token(raw),
+                            .None => "".clone(),
+                        },
+                        .None => "".clone(),
+                    }
+                    let _ = delete_other_sessions_via(wsink, user.id, current_hash)
+                    with_flash(cfg, redirect303("/profile"), "success", "Password updated.")
+                }
+            }
+        }
+    }
+}

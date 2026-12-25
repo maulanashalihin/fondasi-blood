@@ -1,0 +1,236 @@
+/// JSON surface helpers for the machine group (API v1, device flow,
+/// bench, format=json variants): response envelopes, minimal body
+/// field extraction, content negotiation, and client-IP resolution.
+/// Body extraction is a deliberately small JSON reader (string and
+/// bool fields only — the shapes our own API accepts); full JSON
+/// decode stays with std.json where structured values are needed.
+namespace fondasi_blood
+
+pub fn json_response(status: u16, move body: str) -> http.Response {
+    http.Response.text(status, move body).with_content_type("application/json")
+}
+
+/// Rust API error envelope: `{"success":false,"error":"…"}`.
+pub fn json_err_response(status: u16, msg: str) -> http.Response {
+    json_response(status, "{\"success\":false,\"error\":\"${json_escape(msg)}\"}")
+}
+
+pub fn json_escape(s: str) -> str {
+    let sb: [u8] = s
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < sb.len() {
+        let c: u8 = sb[i]
+        if c == 34u8 {
+            out.push("\\\"")
+        } else if c == 92u8 {
+            out.push("\\\\")
+        } else if c == 10u8 {
+            out.push("\\n")
+        } else if c == 13u8 {
+            out.push("\\r")
+        } else if c == 9u8 {
+            out.push("\\t")
+        } else if c == 8u8 {
+            out.push("\\b")
+        } else if c == 12u8 {
+            out.push("\\f")
+        } else if c < 32u8 {
+            out.push("\\u00")
+            out.push_char(std.text.Char((48u32 + (c / 16u8).to_u32())))
+            let lo: u32 = (c % 16u8).to_u32()
+            out.push_char(std.text.Char(if lo < 10u32 { 48u32 + lo } else { 87u32 + lo }))
+        } else {
+            out.push(s[i..i + 1u64].clone())
+        }
+        i = i + 1u64
+    }
+    out
+}
+
+fn json_skip_ws(b: [u8], start: u64) -> u64 {
+    let i: u64 = start
+    while i < b.len() && (b[i] == 32u8 || b[i] == 9u8 || b[i] == 10u8 || b[i] == 13u8) {
+        i = i + 1u64
+    }
+    i
+}
+
+fn json_hex4(b: [u8], at: u64) -> Option<u32> {
+    if at + 4u64 > b.len() { return .None }
+    let v: u32 = 0u32
+    let k: u64 = 0u64
+    while k < 4u64 {
+        let c: u8 = b[at + k]
+        let d: u32 = if c >= 48u8 && c <= 57u8 {
+            (c - 48u8).to_u32()
+        } else if c >= 65u8 && c <= 70u8 {
+            (c - 55u8).to_u32()
+        } else if c >= 97u8 && c <= 102u8 {
+            (c - 87u8).to_u32()
+        } else {
+            return .None
+        }
+        v = v * 16u32 + d
+        k = k + 1u64
+    }
+    .Some(v)
+}
+
+fn json_read_string(body: str, start: u64) -> Option<(str, u64)> {
+    let b: [u8] = body
+    if start >= b.len() || b[start] != 34u8 { return .None }
+    let bytes: Vec<u8> = Vec.new()
+    let i: u64 = start + 1u64
+    while i < b.len() {
+        let c: u8 = b[i]
+        if c == 34u8 {
+            let decoded: str = try { std.bytes.to_str(bytes.view_of())? } catch { _ => "" }
+            return .Some((decoded, i + 1u64))
+        }
+        if c == 92u8 {
+            if i + 1u64 >= b.len() { return .None }
+            let e: u8 = b[i + 1u64]
+            if e == 34u8 || e == 92u8 || e == 47u8 {
+                bytes.push(e)
+                i = i + 2u64
+            } else if e == 98u8 {
+                bytes.push(8u8)
+                i = i + 2u64
+            } else if e == 102u8 {
+                bytes.push(12u8)
+                i = i + 2u64
+            } else if e == 110u8 {
+                bytes.push(10u8)
+                i = i + 2u64
+            } else if e == 114u8 {
+                bytes.push(13u8)
+                i = i + 2u64
+            } else if e == 116u8 {
+                bytes.push(9u8)
+                i = i + 2u64
+            } else if e == 117u8 {
+                match json_hex4(b, i + 2u64) {
+                    .Some(cp) => {
+                        let adv: u64 = 6u64
+                        let code: u32 = cp
+                        if cp >= 55296u32 && cp <= 56319u32 && i + 12u64 <= b.len() && b[i + 6u64] == 92u8 && b[i + 7u64] == 117u8 {
+                            match json_hex4(b, i + 8u64) {
+                                .Some(lo) => {
+                                    if lo >= 56320u32 && lo <= 57343u32 {
+                                        code = 65536u32 + (cp - 55296u32) * 1024u32 + (lo - 56320u32)
+                                        adv = 12u64
+                                    }
+                                }
+                                .None => {}
+                            }
+                        }
+                        if code >= 55296u32 && code <= 57343u32 { code = 65533u32 }
+                        let ch: str = ""
+                        ch.push_char(std.text.Char(code))
+                        let chb: [u8] = ch
+                        let j: u64 = 0u64
+                        while j < chb.len() {
+                            bytes.push(chb[j])
+                            j = j + 1u64
+                        }
+                        i = i + adv
+                    }
+                    .None => return .None,
+                }
+            } else {
+                return .None
+            }
+            continue
+        }
+        bytes.push(c)
+        i = i + 1u64
+    }
+    .None
+}
+
+fn json_field_at(body: str, field: str) -> Option<u64> {
+    let needle: str = "\"${field}\""
+    let .Some(at) = index_of_str(body.clone(), needle.clone()) else { return .None }
+    let b: [u8] = body
+    let i: u64 = json_skip_ws(b, at + needle.len())
+    if i >= b.len() || b[i] != 58u8 { return .None }
+    i = json_skip_ws(b, i + 1u64)
+    .Some(i)
+}
+
+/// String field of a flat JSON object body (None when absent or not a
+/// string). Escapes are decoded; multi-byte UTF-8 passes through.
+pub fn json_str_field(body: str, field: str) -> Option<str> {
+    let .Some(at) = json_field_at(body.clone(), field.clone()) else { return .None }
+    match json_read_string(body.clone(), at) {
+        .Some((v, _)) => .Some(v),
+        .None => .None,
+    }
+}
+
+/// Bool-ish field: JSON true/false literals, or the strings
+/// "true"/"1"/"false"/"0" (form-style clients through JSON bodies).
+pub fn json_bool_field(body: str, field: str) -> Option<bool> {
+    let .Some(at) = json_field_at(body.clone(), field.clone()) else { return .None }
+    let b: [u8] = body
+    if at < b.len() && b[at] == 34u8 {
+        match json_read_string(body.clone(), at) {
+            .Some((v, _)) => {
+                if v == "true" || v == "1" { return .Some(true) }
+                if v == "false" || v == "0" { return .Some(false) }
+                return .None
+            }
+            .None => return .None,
+        }
+    }
+    if body[at..].starts_with("true") { return .Some(true) }
+    if body[at..].starts_with("false") { return .Some(false) }
+    .None
+}
+
+/// Request body as text ("" on malformed UTF-8).
+pub fn body_text_of(req: http.Request) -> str {
+    try { std.bytes.to_str(req.body_bytes())? } catch { _ => "" }
+}
+
+/// JSON wanted? `?format=json` in the query or an
+/// `Accept: application/json` header (fondasi-rust `wants_json`).
+pub fn wants_json(req: http.Request) -> bool {
+    let raw: str = try { std.bytes.to_str(req.query())? } catch { _ => "" }
+    for pair: str in raw.split("&") {
+        let kv: Vec<str> = pair.split("=")
+        if kv.len() == 2u64 && kv[0u64] == "format" && kv[1u64] == "json" {
+            return true
+        }
+    }
+    match req.header("Accept") {
+        .Some(v) => v.contains("application/json"),
+        .None => false,
+    }
+}
+
+/// Client IP for audit/rate-limiting (fondasi-rust `real_ip`
+/// parity): CF-Connecting-IP, then leftmost X-Forwarded-For — but
+/// only when TRUST_PROXY is set (headers are spoofable on direct
+/// hits). Blood's Request exposes no peer address, so untrusted or
+/// headerless requests resolve to "" (the device page then simply
+/// omits the "requested from" row).
+pub fn real_ip(cfg: Config, req: http.Request) -> str {
+    if !cfg.trust_proxy { return "".clone() }
+    match req.header("CF-Connecting-IP") {
+        .Some(v) => {
+            let t: str = trim_str(v)
+            if t.len() > 0u64 { return t }
+        }
+        .None => {}
+    }
+    match req.header("X-Forwarded-For") {
+        .Some(v) => {
+            let parts: Vec<str> = v.split(",")
+            if parts.len() > 0u64 { return trim_str(parts[0u64].clone()) }
+            "".clone()
+        }
+        .None => "".clone(),
+    }
+}

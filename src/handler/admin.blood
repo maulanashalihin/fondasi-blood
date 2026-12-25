@@ -1,0 +1,22 @@
+/// Admin overview (fondasi-rust handler/admin.rs parity): read-only
+/// user list + total. Non-admins get a 403; anonymous visitors bounce
+/// to login with `next`. (No jobs queue exists yet — mail is
+/// deferred — so there is no queue-depth card.)
+namespace fondasi_blood
+
+pub fn admin_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/admin"),
+        .Some(user) => {
+            let (csrf, set_cookie) = ensure_csrf(req)
+            if user.role != "admin" {
+                let page: html.Html = error_page("403", "Forbidden.", .Some(user), csrf.clone(), read_flash(req))
+                return with_csrf_cookie(cfg, http.Response.html(403u16, page), set_cookie)
+            }
+            let users: Vec<User> = list_recent_users(cfg.db_path, 100i64)?
+            let total: u64 = count_all_users(cfg.db_path)?
+            let page: html.Html = admin_page(users, total, user, csrf.clone(), read_flash(req))
+            with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+        }
+    }
+}

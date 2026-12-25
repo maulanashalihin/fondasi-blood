@@ -9,8 +9,8 @@ pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { S
     let page: html.Html = match current_user(cfg.db_path, req)? {
         .Some(user) => {
             let total: u64 = count_todos(cfg.db_path, user.id)?
-            let open: u64 = count_open_todos(cfg.db_path, user.id)?
-            authed_home_page(user.email.clone(), csrf.clone(), read_flash(req), total, open)
+            let notes: u64 = count_notes(cfg.db_path, user.id)?
+            authed_home_page(user, csrf.clone(), read_flash(req), total, notes)
         }
         .None => home_page(csrf.clone(), read_flash(req)),
     }

@@ -1,23 +1,129 @@
 /// Auth route handlers: login/register pages + submits, logout.
 /// (Password/session mechanics live in `src/auth/`, SQL in `src/db/`.)
+/// Semantics mirror fondasi-rust's handler/auth.rs: shape errors
+/// re-render per-field with 200, credential failures stay top-level,
+/// register duplicates get the anti-enumeration redirect, login
+/// honors remember-me (90d vs 24h) and a safe `next` target.
 namespace fondasi_blood
+
+fn pct_decode(s: str) -> str {
+    let sb: [u8] = s
+    let out: Vec<u8> = Vec.new()
+    let i: u64 = 0u64
+    while i < sb.len() {
+        let c: u8 = sb[i]
+        if c == 37u8 && i + 2u64 < sb.len() {
+            let hi: u64 = hex_val_pub(sb[i + 1u64])
+            let lo: u64 = hex_val_pub(sb[i + 2u64])
+            if hi < 16u64 && lo < 16u64 {
+                out.push((hi * 16u64 + lo).to_u8())
+                i = i + 3u64
+                continue
+            }
+            out.push(c)
+            i = i + 1u64
+        } else if c == 43u8 {
+            out.push(32u8)
+            i = i + 1u64
+        } else {
+            out.push(c)
+            i = i + 1u64
+        }
+    }
+    try { std.bytes.to_str(out.view_of())? } catch { _ => "" }
+}
+
+fn hex_val_pub(c: u8) -> u64 {
+    if c >= 48u8 && c <= 57u8 {
+        (c - 48u8).to_u64()
+    } else if c >= 65u8 && c <= 70u8 {
+        (c - 55u8).to_u64()
+    } else if c >= 97u8 && c <= 102u8 {
+        (c - 87u8).to_u64()
+    } else {
+        16u64
+    }
+}
+
+/// `?name=value` from the request query (percent-decoded; "" when absent).
+pub fn query_param(req: http.Request, name: str) -> str {
+    let raw: str = try { std.bytes.to_str(req.query())? } catch { _ => "" }
+    for pair: str in raw.split("&") {
+        let kv: Vec<str> = pair.split("=")
+        if kv.len() >= 2u64 && pct_decode(kv[0u64].clone()) == name {
+            // Re-join the value tail (values may contain '=').
+            let v: str = kv[1u64].clone()
+            let j: u64 = 2u64
+            while j < kv.len() {
+                v.push("=")
+                v.push(kv[j].clone())
+                j = j + 1u64
+            }
+            return pct_decode(v)
+        }
+        if kv.len() == 1u64 && pct_decode(kv[0u64].clone()) == name {
+            return "".clone()
+        }
+    }
+    "".clone()
+}
+
+/// Post-login target (fondasi-rust `safe_next`): same-site absolute
+/// paths only — no protocol-relative `//`, no backslashes, no
+/// whitespace/control bytes. Anything else falls back to /todos.
+pub fn safe_next(raw: str) -> str {
+    let t: str = trim_str(raw)
+    let tb: [u8] = t
+    let ok: bool = t.starts_with("/") && !t.starts_with("//")
+    if !ok { return "/todos".clone() }
+    let i: u64 = 0u64
+    while i < tb.len() {
+        let c: u8 = tb[i]
+        if c == 92u8 || c <= 32u8 || c == 127u8 { return "/todos".clone() }
+        i = i + 1u64
+    }
+    t
+}
+
+/// Hidden-form value for `next`: the safe target, or "" for the
+/// default (keeps plain login/register forms byte-identical).
+fn next_field(raw: str) -> str {
+    let safe: str = safe_next(raw.clone())
+    if safe == "/todos" { "".clone() } else { safe }
+}
+
+/// `/login` (plus `?next=` when a non-default safe target exists).
+fn login_redirect(next_raw: str) -> str {
+    let safe: str = safe_next(next_raw.clone())
+    if safe == "/todos" { "/login".clone() } else { "/login?next=${safe}" }
+}
+
+fn next_of(req: http.Request) -> str {
+    query_param(req, "next")
+}
+
+fn opt_str(s: str) -> Option<str> {
+    if s.len() > 0u64 { .Some(s.clone()) } else { .None }
+}
 
 pub fn login_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     match current_user(cfg.db_path, req)? {
-        .Some(_) => redirect303("/todos"),
+        .Some(_) => redirect303(safe_next(next_of(req))),
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
-            with_csrf_cookie(cfg, http.Response.html(200u16, login_page(csrf, read_flash(req), .None, "")), set_cookie)
+            let next: str = next_field(next_of(req))
+            with_csrf_cookie(cfg, http.Response.html(200u16, login_page(csrf, read_flash(req), .None, "", .None, .None, next)), set_cookie)
         }
     }
 }
 
 pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     match current_user(cfg.db_path, req)? {
-        .Some(_) => redirect303("/todos"),
+        .Some(_) => redirect303(safe_next(next_of(req))),
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
-            with_csrf_cookie(cfg, http.Response.html(200u16, register_page(csrf, read_flash(req), .None, .None, "")), set_cookie)
+            let next: str = next_field(next_of(req))
+            with_csrf_cookie(cfg, http.Response.html(200u16, register_page(csrf, read_flash(req), .None, .None, "", next)), set_cookie)
         }
     }
 }
@@ -25,6 +131,14 @@ pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response 
 pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let email: str = form_field(pairs, "email")
     let password: str = form_field(pairs, "password")
+    let remember: str = form_field(pairs, "remember")
+    let next_raw: str = form_field(pairs, "next")
+    let (csrf, set_cookie) = ensure_csrf(req)
+    let (email_err, password_err) = login_format_errors(email.clone(), password.clone())
+    if email_err.len() > 0u64 || password_err.len() > 0u64 {
+        let page: html.Html = login_page(csrf.clone(), read_flash(req), .None, email.clone(), opt_str(email_err), opt_str(password_err), next_field(next_raw.clone()))
+        return with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+    }
     let user_id: Option<i64> = match find_user_by_email(cfg.db_path, email.clone())? {
         .Some(u) => {
             if verify_password(password.clone(), u.pass_hash.clone()) {
@@ -40,17 +154,16 @@ pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.R
     }
     match user_id {
         .Some(id) => {
-            match start_session(wsink, id) {
-                .Some(token) => {
-                    with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                }
+            // remember me: 90 days vs 24h session. Cookie expiry follows DB expiry.
+            let ttl: i64 = if remember == "1" { REMEMBER_TTL_SECS } else { LOGIN_TTL_SECS }
+            match start_session(wsink, id, ttl) {
+                .Some(token) => with_cookie(redirect303(safe_next(next_raw.clone())), cookie_header(cfg, SESSION_COOKIE, token, ttl.to_u64())),
                 .None => server_error(),
             }
         }
         .None => {
-            let (csrf, set_cookie) = ensure_csrf(req)
-            let page: html.Html = login_page(csrf.clone(), read_flash(req), .Some("invalid email or password."), email)
-            with_csrf_cookie(cfg, http.Response.html(401u16, page), set_cookie)
+            let page: html.Html = login_page(csrf.clone(), read_flash(req), .Some("wrong email or password"), email.clone(), .None, .None, next_field(next_raw.clone()))
+            with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
         }
     }
 }
@@ -58,34 +171,34 @@ pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.R
 pub fn register_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let email: str = form_field(pairs, "email")
     let password: str = form_field(pairs, "password")
+    let next_raw: str = form_field(pairs, "next")
     let (csrf, set_cookie) = ensure_csrf(req)
-    if !valid_email(email.clone()) {
-        let page: html.Html = register_page(csrf.clone(), read_flash(req), .Some("enter a valid email address."), .None, email.clone())
-        return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
+    let (email_err, password_err) = register_errors(email.clone(), password.clone())
+    if email_err.len() > 0u64 || password_err.len() > 0u64 {
+        let page: html.Html = register_page(csrf.clone(), read_flash(req), opt_str(email_err), opt_str(password_err), email.clone(), next_field(next_raw.clone()))
+        return with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
     }
-    if !valid_password(password.clone()) {
-        let page: html.Html = register_page(csrf.clone(), read_flash(req), .None, .Some("use at least 8 characters."), email.clone())
-        return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
-    }
-    match find_user_by_email(cfg.db_path, email.clone())? {
-        .Some(_) => {
-            let page: html.Html = register_page(csrf.clone(), read_flash(req), .Some("that email is already registered."), .None, email.clone())
-            with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
-        }
-        .None => {
-            match hash_password(password.clone()) {
-                .None => server_error(),
-                .Some(pass_hash) => {
-                    match create_user_via(wsink, email, pass_hash, form_field(pairs, "name"), now_ms()) {
-                        .Some(user) => match start_session(wsink, user.id) {
-                            .Some(token) => {
-                                let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                                with_flash(cfg, resp, "success", "Welcome, you are registered!")
-                            }
-                            .None => server_error(),
-                        },
+    match hash_password(password.clone()) {
+        .None => server_error(),
+        .Some(pass_hash) => {
+            let name: str = truncate_chars(trim_str(form_field(pairs, "name")), 60u64)
+            match create_user_via(wsink, email.clone(), pass_hash, name, now_ms()) {
+                .Some(user) => {
+                    match start_session(wsink, user.id, SESSION_TTL_SECS) {
+                        .Some(token) => {
+                            let resp: http.Response = with_cookie(redirect303(safe_next(next_raw.clone())), cookie_header(cfg, SESSION_COOKIE, token, SESSION_TTL_SECS.to_u64()))
+                            with_flash(cfg, resp, "success", "Welcome, you are registered!")
+                        }
                         .None => server_error(),
                     }
+                },
+                // Anti-enumeration (fondasi-rust parity): a taken email
+                // gets the same redirect + info flash as a would-be
+                // success message — no session, no oracle. The copy is
+                // adapted (no verification mail exists yet in Blood).
+                .None => {
+                    let resp: http.Response = redirect303(login_redirect(next_raw.clone()))
+                    with_flash(cfg, resp, "info", "Account created — please sign in.")
                 }
             }
         }

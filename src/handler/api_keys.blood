@@ -1,0 +1,95 @@
+/// Settings page for named personal API tokens
+/// (`/settings/api-keys`): create (raw key shown exactly once), list
+/// (suffix only), revoke — fondasi-rust handler/api_keys.rs parity.
+/// Device-flow approvals mint rows here too.
+namespace fondasi_blood
+
+/// New raw API token: `fondasi_` + 24 random bytes as hex (48 chars).
+pub fn new_raw_token() -> Option<str> needs { std.sys.Random } {
+    try {
+        .Some("fondasi_${std.enc.hex_str(std.sys.Random.bytes(24u64)?)}")
+    } catch {
+        _ => .None,
+    }
+}
+
+pub fn token_suffix_of(raw: str) -> str {
+    let b: [u8] = raw
+    if b.len() < 4u64 { return raw.clone() }
+    raw[b.len() - 4u64..b.len()].clone()
+}
+
+/// Trim, strip control bytes, cap at 80 chars, trim again; empty
+/// becomes "Manual token" (fondasi-rust `sanitize_name`).
+pub fn sanitize_token_name(raw: str) -> str {
+    let cleaned: str = trim_str(raw.clone())
+    let kept: str = ""
+    for c: u32 in cleaned.chars() {
+        if c >= 32u32 && c != 127u32 {
+            kept.push_char(std.text.Char(c))
+        }
+    }
+    let taken: str = truncate_chars(trim_str(kept), 80u64)
+    let out: str = trim_str(taken)
+    if out.len() == 0u64 { "Manual token".clone() } else { out }
+}
+
+fn render_api_keys(cfg: Config, req: http.Request, user: User, tokens: Vec<ApiToken>, new_key: Option<str>, error: Option<str>) -> http.Response needs { std.sys.Random } {
+    let (csrf, set_cookie) = ensure_csrf(req)
+    let page: html.Html = api_keys_page(tokens, new_key, error, user, csrf.clone(), read_flash(req))
+    with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+}
+
+pub fn api_keys_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/settings/api-keys"),
+        .Some(user) => {
+            let tokens: Vec<ApiToken> = list_tokens(cfg.db_path, user.id)?
+            render_api_keys(cfg, req, user, tokens, .None, .None)
+        }
+    }
+}
+
+pub fn api_keys_create_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/settings/api-keys"),
+        .Some(user) => {
+            let name: str = sanitize_token_name(form_field(pairs, "name"))
+            match new_raw_token() {
+                .None => {
+                    let tokens: Vec<ApiToken> = list_tokens(cfg.db_path, user.id)?
+                    render_api_keys(cfg, req, user, tokens, .None, .Some("could not create the key — try again".clone()))
+                }
+                .Some(raw) => {
+                    let hash: str = hash_token(raw.clone())
+                    let suffix: str = token_suffix_of(raw.clone())
+                    match create_api_token_via(wsink, user.id, name, hash, suffix, now_ms()) {
+                        .Some(_) => {
+                            let tokens: Vec<ApiToken> = list_tokens(cfg.db_path, user.id)?
+                            render_api_keys(cfg, req, user, tokens, .Some(raw), .None)
+                        }
+                        .None => {
+                            let tokens: Vec<ApiToken> = list_tokens(cfg.db_path, user.id)?
+                            render_api_keys(cfg, req, user, tokens, .None, .Some("could not create the key — try again".clone()))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn api_keys_revoke_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
+        .None => redirect303("/login?next=/settings/api-keys"),
+        .Some(user) => {
+            match parse_param_id(req) {
+                .Some(id) => {
+                    let _ = revoke_api_token_via(wsink, id, user.id, now_ms())
+                }
+                .None => {}
+            }
+            with_flash(cfg, redirect303("/settings/api-keys"), "success", "API key revoked.")
+        }
+    }
+}
