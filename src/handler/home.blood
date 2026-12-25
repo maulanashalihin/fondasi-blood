@@ -8,9 +8,8 @@ pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { S
     let (csrf, set_cookie) = ensure_csrf(req)
     let page: http.SafeHtml = match current_user(cfg.db_path, req)? {
         .Some(user) => {
-            let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
-            let total: u64 = todos.len()
-            let open: u64 = open_todo_count(todos.view_of())
+            let total: u64 = count_todos(cfg.db_path, user.id)?
+            let open: u64 = count_open_todos(cfg.db_path, user.id)?
             authed_home_page(user.email.clone(), csrf.clone(), read_flash(req), total, open)
         }
         .None => home_page(csrf.clone(), read_flash(req)),
@@ -24,6 +23,19 @@ pub fn favicon_route() -> http.Response {
 
 pub fn health_route() -> http.Response {
     http.Response.text(200u16, "ok\n")
+}
+
+/// DB-ping health (fondasi-rust `/healthz` parity): 200 "ok" when a
+/// `SELECT 1` round-trips on a worker's Shim connection, 503
+/// "unhealthy" otherwise. Runs on the worker pool (BodyPlan.Worker),
+/// unlike the static `/health` answered inline by the reactor.
+pub fn healthz_route(cfg: Config) -> http.Response needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64]
+    if Shim.query_int(cfg.db_path, "SELECT 1", mut out) == 0 {
+        http.Response.text(200u16, "ok")
+    } else {
+        http.Response.text(503u16, "unhealthy")
+    }
 }
 
 pub fn css_route() -> http.Response {

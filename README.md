@@ -12,8 +12,9 @@ No Node, no asset build step, no `web/` folder to sync: CSS/JS are
 embedded constants served by the binary itself.
 
 **Architecture (FFI rewrite):** the HTTP layer is `http.Exchange` +
-`WorkerLane` — health/static are answered inline by the reactor, DB
-routes run on a worker pool and call a thin C shim over the vendored
+`WorkerLane` — the static `/health` and static assets are answered
+inline by the reactor, DB routes (including the DB-ping `/healthz`)
+run on a worker pool and call a thin C shim over the vendored
 SQLite amalgamation (`ffi/sqlite3.c`) directly (thread-local
 connections, cached prepared statements, no pool checkout). All writes
 (register, sessions, todo mutations) funnel through one group-commit
@@ -139,7 +140,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ├── assets.blood    APP_CSS / APP_JS embedded constants
 ├── handler/
 │   ├── router.blood  FondasiRoutes (Exchange) + FondasiWorker (WorkerHandler) + FondasiAppTest: the single route registry + thin dispatch + auth rate limit
-│   ├── home.blood    / + /health + /static/*
+│   ├── home.blood    / + /health + /healthz (DB ping) + /static/*
 │   ├── auth.blood    /login, /register, /logout handlers
 │   └── todos.blood   /todos* handlers (page, create, toggle, delete)
 ├── db/

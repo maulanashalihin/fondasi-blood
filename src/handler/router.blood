@@ -1,7 +1,8 @@
 /// Composition root: route registry + dispatch for both server shapes.
 ///
-/// Production (`main`): `FondasiRoutes` (http.Exchange) answers health and
-/// static assets inline on the reactor; every DB route is declared
+/// Production (`main`): `FondasiRoutes` (http.Exchange) answers the
+/// static `/health` and static assets inline on the reactor; every DB
+/// route (including the DB-ping `/healthz`) is declared
 /// `BodyPlan.Worker` and runs on `FondasiWorker` (http.WorkerHandler,
 /// shareable) on the worker pool, calling the Shim directly for reads and
 /// the group-commit writer (src/db/writer.blood) for writes.
@@ -100,6 +101,8 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         11u32 => css_route(),
         12u32 => js_route(),
         13u32 => favicon_route(),
+        14u32 => healthz_route(cfg)?,
+        15u32 => favicon_route(),
         _ => http.Response.status(404u16),
     }
 }
@@ -135,6 +138,8 @@ fn register_app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(http.Method.Get, "/static/app.css", 11u32)?
     b.add(http.Method.Get, "/static/app.js", 12u32)?
     b.add(http.Method.Get, "/favicon.svg", 13u32)?
+    b.add(http.Method.Get, "/static/favicon.svg", 15u32)?
+    b.add(http.Method.Get, "/healthz", 14u32)?
 }
 
 /// Production reactor side: health + static assets inline, everything
@@ -155,6 +160,8 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
         b.add_with_plan(http.Method.Get, "/static/app.css", 11u32, http.BodyPlan.Discard)?
         b.add_with_plan(http.Method.Get, "/static/app.js", 12u32, http.BodyPlan.Discard)?
         b.add_with_plan(http.Method.Get, "/favicon.svg", 13u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/static/favicon.svg", 15u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/healthz", 14u32, http.BodyPlan.Worker {})?
     }
 
     fn handle(meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -163,6 +170,7 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
             11u32 => css_route(),
             12u32 => js_route(),
             13u32 => favicon_route(),
+            15u32 => favicon_route(),
             _ => http.Response.status(meta.match_status),
         }
         http.Outcome.Reply(apply_security_headers(cfg, resp))

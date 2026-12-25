@@ -12,18 +12,17 @@ pub struct Todo {
     created_at: i64,
 }
 
-pub fn list_todos(path: str, user_id: i64) -> Vec<Todo> needs { Shim } fails { DbError } {
-    let count_out: Vec<i64> = [0i64]
-    if Shim.todo_count(path, user_id, mut count_out) != 0 {
-        fail DbError.Failed
-    }
-    let count: u64 = count_out[0u64].to_u64()
-    let vals: Vec<i64> = zero_i64_buf(4u64 * count)
+/// One page of todos, newest first (fondasi-rust `list_page` parity:
+/// `ORDER BY id DESC LIMIT ? OFFSET ?`). Callers pass PER_PAGE + offset;
+/// pagination totals come from `count_todos`.
+pub fn list_todos_page(path: str, user_id: i64, limit: i64, offset: i64) -> Vec<Todo> needs { Shim } fails { DbError } {
+    let cap: u64 = if limit > 0i64 { limit.to_u64() } else { 0u64 }
+    let vals: Vec<i64> = zero_i64_buf(4u64 * cap)
     let namecap: u64 = 4096u64
     loop {
         let names: Vec<u8> = zero_buf(namecap)
         let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64]
-        let rc: i32 = Shim.todo_list_flat(path, user_id, mut vals, mut names, mut out)
+        let rc: i32 = Shim.todo_list_flat(path, user_id, limit, offset, mut vals, mut names, mut out)
         if rc < 0 {
             fail DbError.Failed
         }
@@ -73,11 +72,21 @@ pub fn find_todo(path: str, id: i64, user_id: i64) -> Option<Todo> needs { Shim 
     })
 }
 
-/// How many of these todos are still open (for page headers/stats).
-pub fn open_todo_count(todos: [Todo]) -> u64 {
-    let n: u64 = 0u64
-    for todo: Todo in todos {
-        if todo.done == 0i64 { n = n + 1u64 }
+/// Total todos owned by the user (pagination denominator).
+pub fn count_todos(path: str, user_id: i64) -> u64 needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64]
+    if Shim.todo_count(path, user_id, mut out) != 0 {
+        fail DbError.Failed
     }
-    n
+    out[0u64].to_u64()
+}
+
+/// How many of the user's todos are still open (headers/stats) — a
+/// COUNT in SQL, never a fetch-all-and-count in memory.
+pub fn count_open_todos(path: str, user_id: i64) -> u64 needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64]
+    if Shim.todo_count_state(path, user_id, 0i64, mut out) != 0 {
+        fail DbError.Failed
+    }
+    out[0u64].to_u64()
 }

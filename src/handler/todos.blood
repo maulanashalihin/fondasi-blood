@@ -3,14 +3,52 @@
 /// form posts redirect — same handler serves both, like fondasi.
 namespace fondasi_blood
 
+/// Page size for the todos list (fondasi-rust `PER_PAGE` parity).
+pub const PER_PAGE: i64 = 10i64
+
+fn total_pages_of(total: u64) -> u64 {
+    let tp: u64 = (total + 9u64) / 10u64
+    if tp == 0u64 { 1u64 } else { tp }
+}
+
+/// `?page=N` (fondasi-rust `page_of` parity), clamped to >= 1; missing
+/// or malformed values fall back to the first page. The accumulator
+/// saturates at 10^9 so absurd digit strings cannot overflow.
+fn page_of(req: http.Request) -> u64 {
+    let raw: str = try { std.bytes.to_str(req.query())? } catch { _ => "" }
+    let .Some(at) = index_of_str(raw, "page=") else { return 1u64 }
+    let b: [u8] = raw
+    let i: u64 = at + 5u64
+    let n: u64 = 0u64
+    while i < b.len() {
+        let c: u64 = b[i].to_u64()
+        if c < 48u64 || c > 57u64 { break }
+        if n < 100000000u64 {
+            n = n * 10u64 + (c - 48u64)
+        }
+        i = i + 1u64
+    }
+    if n == 0u64 { 1u64 } else { n }
+}
+
+/// Newest-first first page — what enhanced (HTMX) mutation responses
+/// swap back in, exactly like fondasi-rust's `list_page(PER_PAGE, 0)`.
+fn first_page_todos(path: str, user_id: i64) -> Vec<Todo> needs { Shim } fails { DbError } {
+    list_todos_page(path, user_id, PER_PAGE, 0i64)?
+}
+
 pub fn todos_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     match current_user(cfg.db_path, req)? {
         .None => with_flash(cfg, redirect303("/login"), "Log in to see your todos."),
         .Some(user) => {
             let (csrf, set_cookie) = ensure_csrf(req)
-            let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
-            let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .None, todos)
-            with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
+            let page: u64 = page_of(req)
+            let offset: i64 = ((page - 1u64) * 10u64).to_i64()
+            let todos: Vec<Todo> = list_todos_page(cfg.db_path, user.id, PER_PAGE, offset)?
+            let total: u64 = count_todos(cfg.db_path, user.id)?
+            let open: u64 = count_open_todos(cfg.db_path, user.id)?
+            let page_html: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .None, todos, page, total_pages_of(total), open)
+            with_csrf_cookie(cfg, http.Response.html(200u16, page_html), set_cookie)
         }
     }
 }
@@ -23,12 +61,14 @@ pub fn todo_create(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
             let (csrf, set_cookie) = ensure_csrf(req)
             if !valid_title(title.clone()) {
                 if wants_partial(req) {
-                    let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
+                    let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
                     let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .Some("Enter a title up to 200 characters."))
                     return with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
                 }
-                let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
-                let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .Some("Enter a title up to 200 characters."), todos)
+                let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
+                let total: u64 = count_todos(cfg.db_path, user.id)?
+                let open: u64 = count_open_todos(cfg.db_path, user.id)?
+                let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .Some("Enter a title up to 200 characters."), todos, 1u64, total_pages_of(total), open)
                 return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
             }
             match create_todo_via(wsink, title, user.id, now_ms()) {
@@ -36,7 +76,7 @@ pub fn todo_create(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
                 .None => return server_error(),
             }
             if wants_partial(req) {
-                let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
+                let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
                 let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
                 with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
             } else {
@@ -70,7 +110,7 @@ pub fn todo_action(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
                         let _ = delete_todo_via(wsink, todo.id, user.id)
                     }
                     if wants_partial(req) {
-                        let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
+                        let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
                         let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
                         with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
                     } else {

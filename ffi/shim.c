@@ -19,6 +19,7 @@ static _Thread_local sqlite3_stmt *st_session_create;
 static _Thread_local sqlite3_stmt *st_session_resolve;
 static _Thread_local sqlite3_stmt *st_session_delete;
 static _Thread_local sqlite3_stmt *st_todo_count;
+static _Thread_local sqlite3_stmt *st_todo_count_state;
 static _Thread_local sqlite3_stmt *st_todo_list;
 static _Thread_local sqlite3_stmt *st_todo_find;
 static _Thread_local sqlite3_stmt *st_todo_create;
@@ -31,6 +32,7 @@ static void close_current(void) {
     if (st_todo_create) sqlite3_finalize(st_todo_create);
     if (st_todo_find) sqlite3_finalize(st_todo_find);
     if (st_todo_list) sqlite3_finalize(st_todo_list);
+    if (st_todo_count_state) sqlite3_finalize(st_todo_count_state);
     if (st_todo_count) sqlite3_finalize(st_todo_count);
     if (st_session_delete) sqlite3_finalize(st_session_delete);
     if (st_session_resolve) sqlite3_finalize(st_session_resolve);
@@ -38,7 +40,7 @@ static void close_current(void) {
     if (st_user_create) sqlite3_finalize(st_user_create);
     if (st_user_by_email) sqlite3_finalize(st_user_by_email);
     st_user_by_email = st_user_create = st_session_create = st_session_resolve = 0;
-    st_session_delete = st_todo_count = st_todo_list = st_todo_find = 0;
+    st_session_delete = st_todo_count = st_todo_count_state = st_todo_list = st_todo_find = 0;
     st_todo_create = st_todo_set_done = st_todo_delete = 0;
     if (g_db) sqlite3_close(g_db);
     free(g_path);
@@ -256,18 +258,40 @@ int shim_todo_count(const unsigned char *path, size_t plen, long long user_id,
     return 0;
 }
 
-/* Flat list: vals quadruples [id, done, created_at, title_len]; names concat.
+/* Count filtered by done state (open-total for headers/stats). */
+int shim_todo_count_state(const unsigned char *path, size_t plen, long long user_id,
+                          long long done,
+                          long long *out, size_t nout) {
+    (void)nout;
+    if (ensure_open(path, plen) != SQLITE_OK) return -5;
+    if (prep(&st_todo_count_state, "SELECT COUNT(*) FROM todos WHERE user_id = ?1 AND done = ?2") != SQLITE_OK) return -9;
+    sqlite3_reset(st_todo_count_state);
+    sqlite3_clear_bindings(st_todo_count_state);
+    sqlite3_bind_int64(st_todo_count_state, 1, user_id);
+    sqlite3_bind_int64(st_todo_count_state, 2, done);
+    int rc = sqlite3_step(st_todo_count_state);
+    if (rc != SQLITE_ROW) { sqlite3_reset(st_todo_count_state); return -2; }
+    out[0] = sqlite3_column_int64(st_todo_count_state, 0);
+    sqlite3_reset(st_todo_count_state);
+    return 0;
+}
+
+/* Flat paginated list, newest first (fondasi-rust list_page parity):
+   vals quadruples [id, done, created_at, title_len]; names concat.
    out: [rows, names_used, names_needed_total, truncated]. */
 int shim_todo_list_flat(const unsigned char *path, size_t plen, long long user_id,
+                        long long limit, long long offset,
                         long long *vals, size_t nvals,
                         unsigned char *names, size_t namecap,
                         long long *out, size_t nout) {
     (void)nout;
     if (ensure_open(path, plen) != SQLITE_OK) return -5;
-    if (prep(&st_todo_list, "SELECT id, title, done, created_at FROM todos WHERE user_id = ?1 ORDER BY id") != SQLITE_OK) return -9;
+    if (prep(&st_todo_list, "SELECT id, title, done, created_at FROM todos WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2 OFFSET ?3") != SQLITE_OK) return -9;
     sqlite3_reset(st_todo_list);
     sqlite3_clear_bindings(st_todo_list);
     sqlite3_bind_int64(st_todo_list, 1, user_id);
+    sqlite3_bind_int64(st_todo_list, 2, limit);
+    sqlite3_bind_int64(st_todo_list, 3, offset);
     size_t rows = 0, used = 0, needed = 0;
     int truncated = 0;
     int rc;

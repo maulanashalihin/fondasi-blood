@@ -77,7 +77,7 @@ test "home, health and static assets respond" {
                 let home: http.Response = http.call(http.Method.Get, "/")
                 assert home.status == 200u16
                 let home_body: str = body_text(home)
-                assert home_body.contains("boring starter")
+                assert home_body.contains("server-rendered Blood apps")
                 assert home_body.contains("src=\"/static/app.js\"")
 
                 let health: http.Response = http.call(http.Method.Get, "/health")
@@ -92,7 +92,16 @@ test "home, health and static assets respond" {
 
                 let favicon: http.Response = http.call(http.Method.Get, "/favicon.svg")
                 assert favicon.status == 200u16
-                assert body_text(favicon).contains("<svg")
+                let favicon_body: str = body_text(favicon)
+                assert favicon_body.contains("<svg")
+
+                let static_favicon: http.Response = http.call(http.Method.Get, "/static/favicon.svg")
+                assert static_favicon.status == 200u16
+                assert body_text(static_favicon) == favicon_body
+
+                let healthz: http.Response = http.call(http.Method.Get, "/healthz")
+                assert healthz.status == 200u16
+                assert body_text(healthz) == "ok"
             }
             wjobs.close()
             std.tasks.Task.join_ok<()>(move wh)

@@ -9,9 +9,10 @@ code structurally consistent.
 - **Blood v0.0.22+, one static binary.** Dep: `http` only, plus the
   vendored SQLite C amalgamation (`ffi/sqlite3.c`, 3.50.4) behind a
   thin C shim (`ffi/shim.c`) — see `ffi/README.md`. No `sql`/`bsqlite`.
-- **Server shape:** `http.Exchange` + `WorkerLane`. Health/static are
-  answered inline by the reactor (`FondasiRoutes`); every DB route runs
-  on the worker pool (`FondasiWorker`, `BodyPlan.Worker`).
+- **Server shape:** `http.Exchange` + `WorkerLane`. The static
+  `/health` and static assets are answered inline by the reactor
+  (`FondasiRoutes`); the DB-ping `/healthz` and every other DB route
+  run on the worker pool (`FondasiWorker`, `BodyPlan.Worker`).
 - **Server-rendered HTML** via `http.HtmlBuf` → `http.SafeHtml`.
   User data only through `b.text`/`b.attr` (auto-escaped); raw
   strings are for markup this package wrote itself.

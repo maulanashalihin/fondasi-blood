@@ -147,7 +147,7 @@ fn quick_card(mut b: http.HtmlBuf, href: str, icon: str, title: str, desc: str) 
 pub fn home_page(csrf: str, flash: Option<str>) -> http.SafeHtml {
     let b: http.HtmlBuf = http.HtmlBuf.new()
     b.raw("<section class='hero'>")
-    b.raw("<a href='/register' class='announce-pill'><span class='announce-strong'>fondasi for Blood</span><span class='announce-sub'>http · SQLite · argon2id</span><span class='announce-arrow'>")
+    b.raw("<a href='/register' class='announce-pill'><span class='announce-strong'>fondasi for Blood</span><span class='announce-sub'>blood · SQLite · argon2id</span><span class='announce-arrow'>")
     b.raw(icon_svg("arrow-up-right"))
     b.raw("</span></a>")
     b.open("h1", [("class", "hero-title")])
@@ -158,7 +158,7 @@ pub fn home_page(csrf: str, flash: Option<str>) -> http.SafeHtml {
     b.text(" Blood app")
     b.close("h1")
     b.open("p", [("class", "hero-sub")])
-    b.text("A minimal, fast starting point for server-rendered Blood apps — the boring starter: auth and todos included, no client build step.")
+    b.text("A minimal, fast starting point for server-rendered Blood apps. Auth and todos included — no client build step.")
     b.close("p")
     b.raw("<div class='hero-ctas'>")
     b.raw("<a href='/register' class='btn btn-primary btn-lg'>")
@@ -184,6 +184,14 @@ pub fn home_page(csrf: str, flash: Option<str>) -> http.SafeHtml {
     b.raw(icon_svg("check-square"))
     b.text("todos")
     b.raw("</span>")
+    b.raw("<span class='mock-nav-item'>")
+    b.raw(icon_svg("note"))
+    b.text("notes")
+    b.raw("</span>")
+    b.raw("<span class='mock-nav-item'>")
+    b.raw(icon_svg("user"))
+    b.text("profile")
+    b.raw("</span>")
     b.raw("</div>")
     b.raw("<div class='mock-main'>")
     b.raw("<p class='mock-title'>todos</p>")
@@ -198,8 +206,8 @@ pub fn home_page(csrf: str, flash: Option<str>) -> http.SafeHtml {
     b.raw("</div></div></div></div></div>")
     b.raw("</section>")
     b.raw("<section id='features' class='feature-grid' aria-label='features'>")
-    quick_card(mut b, "/todos", "check-square", "todos", "Server-rendered list with toggle, delete, and enhanced partial swaps.")
-    quick_card(mut b, "/login", "shield", "auth", "argon2id sessions, CSRF protection, and rate limits.")
+    quick_card(mut b, "/todos", "check-square", "todos", "HTMX-powered list with toggle, delete, and pagination.")
+    quick_card(mut b, "/login", "shield", "auth", "Sessions, CSRF protection, and rate limits.")
     quick_card(mut b, "/register", "database", "one binary", "Embedded migrations in a single static binary and one SQLite file.")
     b.raw("</section>")
     layout("", .None, csrf, flash, true, b.finish())
@@ -325,8 +333,7 @@ pub fn todo_list_fragment(todos: Vec<Todo>, csrf: str, error: Option<str>) -> ht
     b.finish()
 }
 
-pub fn todos_page(user_email: str, csrf: str, flash: Option<str>, error: Option<str>, todos: Vec<Todo>) -> http.SafeHtml {
-    let open_count: u64 = open_todo_count(todos.view_of())
+pub fn todos_page(user_email: str, csrf: str, flash: Option<str>, error: Option<str>, todos: Vec<Todo>, page: u64, total_pages: u64, open_count: u64) -> http.SafeHtml {
     let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
     let b: http.HtmlBuf = http.HtmlBuf.new()
     b.raw("<section class='page-section'>")
@@ -369,6 +376,23 @@ pub fn todos_page(user_email: str, csrf: str, flash: Option<str>, error: Option<
     b.raw("<div class='todo-list-region' aria-live='polite'>")
     b.safe(frag)
     b.raw("</div>")
+    if total_pages > 1u64 {
+        b.raw("<nav class='pagination' aria-label='pagination'>")
+        if page > 1u64 {
+            b.open("a", [("class", "btn btn-secondary pagination-link"), ("href", "/todos?page=${page - 1u64}")])
+            b.text("‹ prev")
+            b.close("a")
+        }
+        b.open("span", [("class", "pagination-info")])
+        b.text("page ${page} / ${total_pages}")
+        b.close("span")
+        if page < total_pages {
+            b.open("a", [("class", "btn btn-secondary pagination-link"), ("href", "/todos?page=${page + 1u64}")])
+            b.text("next ›")
+            b.close("a")
+        }
+        b.raw("</nav>")
+    }
     b.raw("</section>")
     app_layout("todos", user_email, "todos", csrf, flash, b.finish())
 }
