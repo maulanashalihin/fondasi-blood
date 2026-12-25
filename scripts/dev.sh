@@ -39,8 +39,17 @@ load_env() {
 
 url() { echo "http://127.0.0.1:${PORT:-8081}"; }
 
+fetch_deps() {
+    # Fresh clones need the http dependency materialized in the local
+    # Blood store first (`blood check` refuses an unfetched lock edge).
+    if ! blood pkg fetch >/dev/null 2>&1; then
+        blood pkg fetch
+    fi
+}
+
 build_bin() {
     mkdir -p "$STATE"
+    fetch_deps
     blood build --release --opt 3 --lto full fondasi_blood.main -o "$BIN"
 }
 
@@ -136,8 +145,8 @@ case "${1:-}" in
         fi
         start_bg
         ;;
-    check) blood check ;;
-    test) blood test ;;
+    check) fetch_deps; blood check ;;
+    test) fetch_deps; blood test ;;
     build) build_bin ;;
     *)
         echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|check|test|build" >&2
