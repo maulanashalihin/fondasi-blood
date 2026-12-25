@@ -11,9 +11,10 @@ report at the first red check.
 1. **Build at home**:
 
    ```sh
+   blood pkg fetch   # no-op once deps are materialized locally
    blood check && blood test
    blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood
-   sha256sum fondasi-blood
+   sha256sum fondasi-blood   # darwin: shasum -a 256 fondasi-blood
    ```
 
 2. **Did the schema change?** `git diff <last-deployed>..HEAD -- src/db/migrations.blood`
@@ -21,8 +22,11 @@ report at the first red check.
    database before touching anything:
 
    ```sh
-   ssh SERVER "cp /opt/APP/data/app.db /opt/APP/data/app.db.prev-$(date +%Y%m%d%H%M)"
+   ssh SERVER "sqlite3 /opt/APP/data/app.db \".backup /opt/APP/data/app.db.prev-$(date +%Y%m%d%H%M)\""
    ```
+
+   (Online-safe under WAL — never `cp` a live `app.db`. Needs `sqlite3`
+   on the server; if it is absent, stop the service, `cp`, then start it.)
 
    (Replace `APP` with the service name from the unit file.)
 
@@ -39,9 +43,9 @@ report at the first red check.
    ssh SERVER "systemctl stop APP && cp /opt/APP/server /opt/APP/server.prev && install -m 0755 /tmp/APP.new /opt/APP/server && systemctl start APP"
    ```
 
-5. **Verify**: `ssh SERVER "curl -fsS http://127.0.0.1:<PORT>/health"` →
-   `ok`, then load two or three pages in a browser. `<PORT>` is in
-   `/opt/APP/.env`.
+5. **Verify**: `ssh SERVER "curl -fsS http://127.0.0.1:<PORT>/healthz"` →
+   `ok` (DB ping — proves the migrated database answers), then load two
+   or three pages in a browser. `<PORT>` is in `/opt/APP/.env`.
 
 6. **Rollback if anything is red**:
 

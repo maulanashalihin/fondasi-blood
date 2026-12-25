@@ -17,6 +17,7 @@ Placeholders:
 1. **Build at home** (same OS/arch as the server):
 
    ```sh
+   blood pkg fetch   # fresh clone: materialize deps first (scripts/dev.sh does this too)
    blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood
    sha256sum fondasi-blood   # darwin: shasum -a 256 fondasi-blood
    ```
@@ -43,6 +44,7 @@ Placeholders:
    DB_PATH=/opt/APP/data/app.db
    BASE_URL=https://<DOMAIN>     # or http://SERVER_IP:<PORT> when DOMAIN=none
    APP_ENV=prod
+   # WORKERS=16                  # optional: DB-route worker pool size (default 16)
    ```
 
    `chown APP:APP /opt/APP/.env && chmod 600 /opt/APP/.env`
@@ -71,9 +73,10 @@ Placeholders:
    ssh SERVER "install -m 0755 /tmp/APP.new /opt/APP/server && systemctl daemon-reload && systemctl enable --now APP"
    ```
 
-7. **Verify**: `ssh SERVER "curl -fsS http://127.0.0.1:<PORT>/health"` →
-   `ok`. Then load the site in a browser (through your domain/proxy when
-   `DOMAIN` is set) and register an account.
+7. **Verify**: `ssh SERVER "curl -fsS http://127.0.0.1:<PORT>/healthz"` →
+   `ok` (`/healthz` pings the migrated DB; the static `/health` would
+   answer even if SQLite were broken). Then load the site in a browser
+   (through your domain/proxy when `DOMAIN` is set) and register an account.
 
 ## Notes
 
