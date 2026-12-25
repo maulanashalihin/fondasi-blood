@@ -77,7 +77,7 @@ pub fn register_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: htt
             match hash_password(password.clone()) {
                 .None => server_error(),
                 .Some(pass_hash) => {
-                    match create_user_via(wsink, email, pass_hash, now_ms()) {
+                    match create_user_via(wsink, email, pass_hash, form_field(pairs, "name"), now_ms()) {
                         .Some(user) => match start_session(wsink, user.id) {
                             .Some(token) => {
                                 let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))

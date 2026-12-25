@@ -8,17 +8,42 @@
 namespace fondasi_blood
 
 pub enum WriteJob {
-    CreateUser { email: str, pass_hash: str, created_at: i64, reply: std.sync.Sink<Option<User>> },
+    CreateUser { email: str, pass_hash: str, name: str, created_at: i64, reply: std.sync.Sink<Option<User>> },
     CreateSession { token_hash: str, user_id: i64, created_at: i64, expires_at: i64, reply: std.sync.Sink<bool> },
     DeleteSession { token_hash: str, reply: std.sync.Sink<bool> },
+    DeleteOtherSessions { user_id: i64, except_hash: str, reply: std.sync.Sink<bool> },
+    UpdateUserName { user_id: i64, name: str, reply: std.sync.Sink<bool> },
+    UpdateUserPassword { user_id: i64, pass_hash: str, reply: std.sync.Sink<bool> },
     CreateTodo { title: str, user_id: i64, created_at: i64, reply: std.sync.Sink<Option<Todo>> },
     SetTodoDone { id: i64, user_id: i64, done: i64, reply: std.sync.Sink<bool> },
+    SetTodoTitle { id: i64, user_id: i64, title: str, reply: std.sync.Sink<bool> },
     DeleteTodo { id: i64, user_id: i64, reply: std.sync.Sink<bool> },
+    CreateNote { title: str, body: str, user_id: i64, created_at: i64, reply: std.sync.Sink<Option<Note>> },
+    UpdateNote { id: i64, user_id: i64, title: str, body: str, reply: std.sync.Sink<bool> },
+    DeleteNote { id: i64, user_id: i64, reply: std.sync.Sink<bool> },
+    CreateApiToken { user_id: i64, name: str, hash: str, suffix: str, created_at: i64, reply: std.sync.Sink<Option<i64>> },
+    RevokeApiToken { id: i64, user_id: i64, now: i64, reply: std.sync.Sink<bool> },
+    TouchApiToken { id: i64, now: i64, reply: std.sync.Sink<bool> },
+    CreateDeviceCode { hash: str, user_code: str, client_name: str, client_ip: str, user_agent: str, expires_at: i64, created_at: i64, reply: std.sync.Sink<bool> },
+    /// Compound approve: create the API token row, then park its raw
+    /// key on the device row. One job in the batch transaction; the
+    /// token row is created first so a lost approve race can only
+    /// orphan an unknown (never revealed) token, never a keyless
+    /// approval. (fondasi-rust does both in one savepoint.)
+    ApproveDeviceMint { device_id: i64, user_id: i64, token_name: str, token_hash: str, token_suffix: str, pending_key: str, now: i64, created_at: i64, reply: std.sync.Sink<bool> },
+    DenyDevice { id: i64, reply: std.sync.Sink<bool> },
+    MarkDevicePolled { id: i64, now: i64, reply: std.sync.Sink<bool> },
+    ConsumeDeviceKey { id: i64, reply: std.sync.Sink<Option<str>> },
+    DeleteDevice { id: i64, reply: std.sync.Sink<bool> },
+    PurgeDevices { now: i64, reply: std.sync.Sink<bool> },
 }
 
 pub enum WriteOutcome {
     User(Option<User>),
     Todo(Option<Todo>),
+    Note(Option<Note>),
+    TokId(Option<i64>),
+    Key(Option<str>),
     Done(bool),
 }
 
@@ -29,7 +54,24 @@ fn consume_write_reply(move job: WriteJob) -> () {
         .DeleteSession { reply, .. } => reply.release(),
         .CreateTodo { reply, .. } => reply.release(),
         .SetTodoDone { reply, .. } => reply.release(),
+        .SetTodoTitle { reply, .. } => reply.release(),
         .DeleteTodo { reply, .. } => reply.release(),
+        .DeleteOtherSessions { reply, .. } => reply.release(),
+        .UpdateUserName { reply, .. } => reply.release(),
+        .UpdateUserPassword { reply, .. } => reply.release(),
+        .CreateNote { reply, .. } => reply.release(),
+        .UpdateNote { reply, .. } => reply.release(),
+        .DeleteNote { reply, .. } => reply.release(),
+        .CreateApiToken { reply, .. } => reply.release(),
+        .RevokeApiToken { reply, .. } => reply.release(),
+        .TouchApiToken { reply, .. } => reply.release(),
+        .CreateDeviceCode { reply, .. } => reply.release(),
+        .ApproveDeviceMint { reply, .. } => reply.release(),
+        .DenyDevice { reply, .. } => reply.release(),
+        .MarkDevicePolled { reply, .. } => reply.release(),
+        .ConsumeDeviceKey { reply, .. } => reply.release(),
+        .DeleteDevice { reply, .. } => reply.release(),
+        .PurgeDevices { reply, .. } => reply.release(),
     }
 }
 
@@ -52,11 +94,11 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
         if Shim.begin(path) == 0 {
             for job in batch.view_of() {
                 match job {
-                    .CreateUser { email, pass_hash, created_at, .. } => {
+                    .CreateUser { email, pass_hash, name, created_at, .. } => {
                         let out: Vec<i64> = [0i64]
-                        let rc: i32 = Shim.user_create(path, email, pass_hash, created_at, mut out)
+                        let rc: i32 = Shim.user_create(path, email, pass_hash, name, created_at, mut out)
                         let r: Option<User> = if rc == 0 {
-                            .Some(User { id: out[0u64], email: email.clone(), pass_hash: pass_hash.clone(), created_at })
+                            .Some(User { id: out[0u64], email: email.clone(), pass_hash: pass_hash.clone(), name: name.clone(), role: "user".clone(), email_verified_at: 0i64, created_at })
                         } else {
                             .None
                         }
@@ -90,6 +132,108 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
                         let out: Vec<i64> = [0i64]
                         let rc: i32 = Shim.todo_delete(path, id, user_id, mut out)
                         results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .SetTodoTitle { id, user_id, title, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.todo_set_title(path, id, user_id, title, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .DeleteOtherSessions { user_id, except_hash, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.session_delete_user(path, user_id, except_hash, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
+                    },
+                    .UpdateUserName { user_id, name, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.user_update_name(path, user_id, name, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .UpdateUserPassword { user_id, pass_hash, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.user_update_password(path, user_id, pass_hash, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .CreateNote { title, body, user_id, created_at, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.note_create(path, user_id, title, body, created_at, mut out)
+                        let r: Option<Note> = if rc == 0 {
+                            .Some(Note { id: out[0u64], user_id, title: title.clone(), body: body.clone(), created_at })
+                        } else {
+                            .None
+                        }
+                        results.push_linear(WriteOutcome.Note(r))
+                    },
+                    .UpdateNote { id, user_id, title, body, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.note_update(path, id, user_id, title, body, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .DeleteNote { id, user_id, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.note_delete(path, id, user_id, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .CreateApiToken { user_id, name, hash, suffix, created_at, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.token_create(path, user_id, name, hash, suffix, created_at, mut out)
+                        let r: Option<i64> = if rc == 0 { .Some(out[0u64]) } else { .None }
+                        results.push_linear(WriteOutcome.TokId(r))
+                    },
+                    .RevokeApiToken { id, user_id, now, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.token_revoke(path, id, user_id, now, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .TouchApiToken { id, now, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.token_touch(path, id, now, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
+                    },
+                    .CreateDeviceCode { hash, user_code, client_name, client_ip, user_agent, expires_at, created_at, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.device_create(path, hash, user_code, client_name, client_ip, user_agent, expires_at, created_at, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
+                    },
+                    .ApproveDeviceMint { device_id, user_id, token_name, token_hash, token_suffix, pending_key, now, created_at, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc_tok: i32 = Shim.token_create(path, user_id, token_name, token_hash, token_suffix, created_at, mut out)
+                        let out2: Vec<i64> = [0i64]
+                        let rc_appr: i32 = Shim.device_approve(path, device_id, user_id, pending_key, now, mut out2)
+                        results.push_linear(WriteOutcome.Done(rc_tok == 0 && rc_appr == 0 && out2[0u64] > 0i64))
+                    },
+                    .DenyDevice { id, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.device_deny(path, id, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .MarkDevicePolled { id, now, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.device_mark_polled(path, id, now, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
+                    },
+                    .ConsumeDeviceKey { id, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let keybuf: Vec<u8> = zero_buf(512u64)
+                        let rc: i32 = Shim.device_pending(path, id, mut out, mut keybuf)
+                        let r: Option<str> = if rc == 0 {
+                            let key: str = str_from_buf(keybuf, out[0u64].to_u64())
+                            let out2: Vec<i64> = [0i64]
+                            let rc2: i32 = Shim.device_consume_clear(path, id, mut out2)
+                            if rc2 == 0 && out2[0u64] > 0i64 { .Some(key) } else { .None }
+                        } else {
+                            .None
+                        }
+                        results.push_linear(WriteOutcome.Key(r))
+                    },
+                    .DeleteDevice { id, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.device_delete(path, id, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
+                    },
+                    .PurgeDevices { now, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.device_purge(path, now, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
                     },
                 }
             }
@@ -136,6 +280,89 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
                     let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
                     let _ = reply.try_send(r)
                 },
+                .SetTodoTitle { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .DeleteOtherSessions { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .UpdateUserName { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .UpdateUserPassword { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .CreateNote { reply, .. } => {
+                    let r: Option<Note> = if committed && idx0 < results.len() {
+                        match results[idx0].clone() {
+                            .Note(v) => v,
+                            _ => .None,
+                        }
+                    } else { .None }
+                    let _ = reply.try_send(r)
+                },
+                .UpdateNote { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .DeleteNote { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .CreateApiToken { reply, .. } => {
+                    let r: Option<i64> = if committed && idx0 < results.len() {
+                        match results[idx0].clone() {
+                            .TokId(v) => v,
+                            _ => .None,
+                        }
+                    } else { .None }
+                    let _ = reply.try_send(r)
+                },
+                .RevokeApiToken { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .TouchApiToken { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .CreateDeviceCode { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .ApproveDeviceMint { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .DenyDevice { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .MarkDevicePolled { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .ConsumeDeviceKey { reply, .. } => {
+                    let r: Option<str> = if committed && idx0 < results.len() {
+                        match results[idx0].clone() {
+                            .Key(v) => v,
+                            _ => .None,
+                        }
+                    } else { .None }
+                    let _ = reply.try_send(r)
+                },
+                .DeleteDevice { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .PurgeDevices { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
             }
             idx0 += 1u64
         }
@@ -148,10 +375,10 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
 // Send-side helpers used by handlers. Each enqueues one job and waits for
 // the writer's post-commit reply; channel failure maps to None/false.
 
-pub fn create_user_via(wsink: std.sync.Sink<WriteJob>, email: str, pass_hash: str, created_at: i64) -> Option<User> {
+pub fn create_user_via(wsink: std.sync.Sink<WriteJob>, email: str, pass_hash: str, name: str, created_at: i64) -> Option<User> {
     let reply: std.sync.Channel<Option<User>> = std.sync.Channel.new(1u64)
     let rq: std.sync.Sink<Option<User>> = reply.sink()
-    match wsink.send(WriteJob.CreateUser { email: email.clone(), pass_hash: pass_hash.clone(), created_at, reply: rq }) {
+    match wsink.send(WriteJob.CreateUser { email: email.clone(), pass_hash: pass_hash.clone(), name: name.clone(), created_at, reply: rq }) {
         .Ok(()) => {
             let out: Option<User> = try { reply.recv()? } catch {
                 std.sync.ChannelClosed { .. } => {
@@ -277,6 +504,431 @@ pub fn delete_todo_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64) ->
     let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
     let rq: std.sync.Sink<bool> = reply.sink()
     match wsink.send(WriteJob.DeleteTodo { id, user_id, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn update_user_name_via(wsink: std.sync.Sink<WriteJob>, user_id: i64, name: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.UpdateUserName { user_id, name: name.clone(), reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn update_user_password_via(wsink: std.sync.Sink<WriteJob>, user_id: i64, pass_hash: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.UpdateUserPassword { user_id, pass_hash: pass_hash.clone(), reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn delete_other_sessions_via(wsink: std.sync.Sink<WriteJob>, user_id: i64, except_hash: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.DeleteOtherSessions { user_id, except_hash: except_hash.clone(), reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn set_todo_title_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64, title: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.SetTodoTitle { id, user_id, title: title.clone(), reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn create_note_via(wsink: std.sync.Sink<WriteJob>, title: str, body: str, user_id: i64, created_at: i64) -> Option<Note> {
+    let reply: std.sync.Channel<Option<Note>> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<Option<Note>> = reply.sink()
+    match wsink.send(WriteJob.CreateNote { title: title.clone(), body: body.clone(), user_id, created_at, reply: rq }) {
+        .Ok(()) => {
+            let out: Option<Note> = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return .None
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            .None
+        },
+    }
+}
+
+pub fn update_note_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64, title: str, body: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.UpdateNote { id, user_id, title: title.clone(), body: body.clone(), reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn delete_note_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.DeleteNote { id, user_id, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn create_api_token_via(wsink: std.sync.Sink<WriteJob>, user_id: i64, name: str, hash: str, suffix: str, created_at: i64) -> Option<i64> {
+    let reply: std.sync.Channel<Option<i64>> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<Option<i64>> = reply.sink()
+    match wsink.send(WriteJob.CreateApiToken { user_id, name: name.clone(), hash: hash.clone(), suffix: suffix.clone(), created_at, reply: rq }) {
+        .Ok(()) => {
+            let out: Option<i64> = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return .None
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            .None
+        },
+    }
+}
+
+pub fn revoke_api_token_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64, now: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.RevokeApiToken { id, user_id, now, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn touch_api_token_via(wsink: std.sync.Sink<WriteJob>, id: i64, now: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.TouchApiToken { id, now, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn create_device_code_via(wsink: std.sync.Sink<WriteJob>, hash: str, user_code: str, client_name: str, client_ip: str, user_agent: str, expires_at: i64, created_at: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.CreateDeviceCode { hash: hash.clone(), user_code: user_code.clone(), client_name: client_name.clone(), client_ip: client_ip.clone(), user_agent: user_agent.clone(), expires_at, created_at, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn approve_device_mint_via(wsink: std.sync.Sink<WriteJob>, device_id: i64, user_id: i64, token_name: str, token_hash: str, token_suffix: str, pending_key: str, now: i64, created_at: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.ApproveDeviceMint { device_id, user_id, token_name: token_name.clone(), token_hash: token_hash.clone(), token_suffix: token_suffix.clone(), pending_key: pending_key.clone(), now, created_at, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn deny_device_via(wsink: std.sync.Sink<WriteJob>, id: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.DenyDevice { id, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn mark_device_polled_via(wsink: std.sync.Sink<WriteJob>, id: i64, now: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.MarkDevicePolled { id, now, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn consume_device_key_via(wsink: std.sync.Sink<WriteJob>, id: i64) -> Option<str> {
+    let reply: std.sync.Channel<Option<str>> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<Option<str>> = reply.sink()
+    match wsink.send(WriteJob.ConsumeDeviceKey { id, reply: rq }) {
+        .Ok(()) => {
+            let out: Option<str> = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return .None
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            .None
+        },
+    }
+}
+
+pub fn delete_device_via(wsink: std.sync.Sink<WriteJob>, id: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.DeleteDevice { id, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn purge_devices_via(wsink: std.sync.Sink<WriteJob>, now: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.PurgeDevices { now, reply: rq }) {
         .Ok(()) => {
             let out: bool = try { reply.recv()? } catch {
                 std.sync.ChannelClosed { .. } => {

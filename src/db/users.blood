@@ -7,24 +7,124 @@ pub struct User {
     id: i64,
     email: str,
     pass_hash: str,
+    name: str,
+    role: str,
+    email_verified_at: i64,
     created_at: i64,
 }
 
+/// Display name (fondasi-rust `DisplayUser::display`): the set name,
+/// falling back to the email when blank.
+pub fn user_display(user: User) -> str {
+    if user.name.len() > 0u64 {
+        user.name.clone()
+    } else {
+        user.email.clone()
+    }
+}
+
+pub fn user_is_admin(user: User) -> bool {
+    user.role == "admin"
+}
+
+pub fn user_verified(user: User) -> bool {
+    user.email_verified_at > 0i64
+}
+
+/// Avatar initial: first character of the display name, uppercased
+/// for ASCII (fondasi-rust `DisplayUser::initial`).
+pub fn user_initial(user: User) -> str {
+    let d: str = user_display(user.clone())
+    let db: [u8] = d
+    if db.len() == 0u64 { return "?" }
+    let code: u32 = db[0].to_u32()
+    let up: u32 = if code >= 97u32 && code <= 122u32 { code - 32u32 } else { code }
+    let out: str = ""
+    out.push_char(std.text.Char(up))
+    out
+}
+
+fn user_from_bufs(out: Vec<i64>, emailbuf: Vec<u8>, passbuf: Vec<u8>, namebuf: Vec<u8>, rolebuf: Vec<u8>) -> User {
+    User {
+        id: out[0u64],
+        email: str_from_buf(emailbuf, out[2u64].to_u64()),
+        pass_hash: str_from_buf(passbuf, out[3u64].to_u64()),
+        name: str_from_buf(namebuf, out[4u64].to_u64()),
+        role: str_from_buf(rolebuf, out[5u64].to_u64()),
+        email_verified_at: out[6u64],
+        created_at: out[1u64],
+    }
+}
+
 pub fn find_user_by_email(path: str, email: str) -> Option<User> needs { Shim } fails { DbError } {
-    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64]
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
     let emailbuf: Vec<u8> = zero_buf(512u64)
     let passbuf: Vec<u8> = zero_buf(512u64)
-    let rc: i32 = Shim.user_by_email(path, email, mut out, mut emailbuf, mut passbuf)
+    let namebuf: Vec<u8> = zero_buf(256u64)
+    let rolebuf: Vec<u8> = zero_buf(64u64)
+    let rc: i32 = Shim.user_by_email(path, email, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf)
     if rc == 1 {
         return .None
     }
     if rc != 0 {
         fail DbError.Failed
     }
-    .Some(User {
-        id: out[0u64],
-        email: str_from_buf(emailbuf, out[2u64].to_u64()),
-        pass_hash: str_from_buf(passbuf, out[3u64].to_u64()),
-        created_at: out[1u64],
-    })
+    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf))
+}
+
+/// Total registered users (admin overview stat — a COUNT in SQL).
+pub fn count_all_users(path: str) -> u64 needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64]
+    if Shim.user_count_all(path, mut out) != 0 {
+        fail DbError.Failed
+    }
+    out[0u64].to_u64()
+}
+
+/// Most recent users, newest first (admin list; pass_hash stays empty —
+/// the recent-list statement never selects it). Flat-buffer pattern
+/// like `list_todos_page`: grow-and-retry when a buffer truncates.
+pub fn list_recent_users(path: str, limit: i64) -> Vec<User> needs { Shim } fails { DbError } {
+    let cap: u64 = if limit > 0i64 { limit.to_u64() } else { 0u64 }
+    let vals: Vec<i64> = zero_i64_buf(5u64 * cap)
+    let ecap: u64 = 4096u64
+    let rcap: u64 = 1024u64
+    loop {
+        let emails: Vec<u8> = zero_buf(ecap)
+        let roles: Vec<u8> = zero_buf(rcap)
+        let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+        let rc: i32 = Shim.users_recent_flat(path, limit, mut vals, mut emails, mut roles, mut out)
+        if rc < 0 {
+            fail DbError.Failed
+        }
+        if out[5u64] == 1i64 {
+            let eneed: u64 = out[2u64].to_u64()
+            let rneed: u64 = out[4u64].to_u64()
+            if eneed > ecap { ecap = eneed }
+            if rneed > rcap { rcap = rneed }
+            continue
+        }
+        let rows: u64 = out[0u64].to_u64()
+        let users: Vec<User> = Vec.new()
+        let eoff: u64 = 0u64
+        let roff: u64 = 0u64
+        for i in 0..rows {
+            let el: u64 = vals[5u64 * i + 3u64].to_u64()
+            let rl: u64 = vals[5u64 * i + 4u64].to_u64()
+            let email: str = try { std.bytes.to_str(emails.view_of()[eoff..eoff + el])? } catch { _ => "" }
+            let role: str = try { std.bytes.to_str(roles.view_of()[roff..roff + rl])? } catch { _ => "" }
+            users.push(User {
+                id: vals[5u64 * i],
+                email,
+                pass_hash: "".clone(),
+                name: "".clone(),
+                role,
+                email_verified_at: vals[5u64 * i + 1u64],
+                created_at: vals[5u64 * i + 2u64],
+            })
+            eoff = eoff + el
+            roff = roff + rl
+        }
+        return users
+    }
 }

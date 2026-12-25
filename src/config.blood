@@ -17,6 +17,18 @@ pub struct Config {
     /// deeper group-commit batches but more read contention; 16 is the
     /// measured sweet spot, clamped to the host limit at boot.
     pub workers: u64,
+    /// Process boot time (epoch ms) for /healthz uptime. 0 in tests.
+    pub started_at_ms: i64,
+    /// `ENABLE_BENCH=true` registers the /bench/notes harness (Rust
+    /// parity; off by default, machine group, never in normal deploys).
+    pub bench_enabled: bool,
+    /// `TRUST_PROXY=true` honors CF-Connecting-IP / X-Forwarded-For for
+    /// client-IP resolution (device-flow audit IPs). Default false.
+    pub trust_proxy: bool,
+    /// `ENABLE_JSON_API=true` enables `?format=json` responses on the
+    /// HTML list pages (fondasi-rust parity; the Bearer /api/v1 surface
+    /// is always registered). Default false.
+    pub enable_json_api: bool,
 }
 
 pub fn Config.is_prod(cfg: Config) -> bool {
@@ -30,10 +42,15 @@ fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     }
 }
 
+fn env_bool(name: str, fallback: bool) -> bool needs { std.sys.Env } {
+    let v: str = env_or(name, if fallback { "true" } else { "false" })
+    v == "true" || v == "1"
+}
+
 /// Load and validate config. Prints one line per problem to stderr and
 /// returns `.None` when anything is wrong, so `main` can exit non-zero
 /// with the full list visible instead of a backtrace.
-pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
+pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.sys.Clock } {
     let problems: Vec<str> = Vec.new()
 
     let port_raw: str = env_or("PORT", "8082")
@@ -93,6 +110,10 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
             base_url,
             env,
             workers,
+            started_at_ms: now_ms(),
+            bench_enabled: env_bool("ENABLE_BENCH", false),
+            trust_proxy: env_bool("TRUST_PROXY", false),
+            enable_json_api: env_bool("ENABLE_JSON_API", false),
         })
     } else {
         for problem: str in problems {

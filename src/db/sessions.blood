@@ -4,20 +4,17 @@ namespace fondasi_blood
 
 pub fn find_user_by_session(path: str, token_hash: str) -> Option<User> needs { Shim, std.sys.Clock } fails { DbError } {
     let now: i64 = now_ms()
-    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64]
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
     let emailbuf: Vec<u8> = zero_buf(512u64)
     let passbuf: Vec<u8> = zero_buf(512u64)
-    let rc: i32 = Shim.session_resolve(path, token_hash, now, mut out, mut emailbuf, mut passbuf)
+    let namebuf: Vec<u8> = zero_buf(256u64)
+    let rolebuf: Vec<u8> = zero_buf(64u64)
+    let rc: i32 = Shim.session_resolve(path, token_hash, now, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf)
     if rc == 1 {
         return .None
     }
     if rc != 0 {
         fail DbError.Failed
     }
-    .Some(User {
-        id: out[0u64],
-        email: str_from_buf(emailbuf, out[2u64].to_u64()),
-        pass_hash: str_from_buf(passbuf, out[3u64].to_u64()),
-        created_at: out[1u64],
-    })
+    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf))
 }

@@ -6,7 +6,7 @@
 namespace fondasi_blood
 
 fn test_cfg(path: str) -> Config {
-    Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64 }
+    Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false }
 }
 
 fn body_text(res: http.Response) -> str {
@@ -29,7 +29,7 @@ fn cookie_headers(token: str, partial: bool) -> str {
 }
 
 fn reset_db(path: str) -> () needs { Shim, std.sys.Stdio } {
-    let _ = Shim.exec(path, "DROP TABLE IF EXISTS todos; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS schema_migrations")
+    let _ = Shim.exec(path, "DROP TABLE IF EXISTS device_codes; DROP TABLE IF EXISTS api_tokens; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS todos; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS schema_migrations")
     assert init_db(path)
 }
 
@@ -222,7 +222,7 @@ test "login rejects wrong password and accepts the right one" {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
             provide { FondasiAppTest(test_cfg(db_path), wsink) } {
                 match hash_password("hunter2hunter2") {
-                    .Some(hash) => match create_user_via(wsink, "ada@example.com", hash, now_ms()) {
+                    .Some(hash) => match create_user_via(wsink, "ada@example.com", hash, "", now_ms()) {
                     .Some(user) => {
 
                 let bad: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=wrongwrong")

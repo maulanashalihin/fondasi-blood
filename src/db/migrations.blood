@@ -25,6 +25,42 @@ const MIGRATION_3: Migration = Migration {
     up: "CREATE TABLE todos (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL); CREATE INDEX idx_todos_user ON todos(user_id, id);",
 }
 
+/// fondasi-rust migrations 00001(name)/00009(role)/00004(verified)
+/// parity: display name, admin role, email-verified timestamp
+/// (epoch ms; 0 = unverified — the flag is set only by the deferred
+/// verification-mail flow, admin promotes via role SQL as in Rust).
+const MIGRATION_4: Migration = Migration {
+    version: 4i64,
+    name: "users_name_role_verified",
+    up: "ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''; ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'; ALTER TABLE users ADD COLUMN email_verified_at INTEGER NOT NULL DEFAULT 0;",
+}
+
+/// fondasi-rust 00006 notes (the FTS index 00007 lands with the notes
+/// HTML feature; the JSON API already reads/writes this table).
+const MIGRATION_5: Migration = Migration {
+    version: 5i64,
+    name: "notes",
+    up: "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL); CREATE INDEX idx_notes_user ON notes(user_id, id);",
+}
+
+/// fondasi-rust 00011 api_tokens: named personal tokens, hashes only.
+/// revoked_at/last_used_at are epoch ms (0 = active / never used).
+const MIGRATION_6: Migration = Migration {
+    version: 6i64,
+    name: "api_tokens",
+    up: "CREATE TABLE api_tokens (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), name TEXT NOT NULL DEFAULT '', token_hash TEXT NOT NULL UNIQUE, key_suffix TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, last_used_at INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0); CREATE INDEX idx_api_tokens_user ON api_tokens(user_id, revoked_at); CREATE INDEX idx_api_tokens_hash ON api_tokens(token_hash);",
+}
+
+/// fondasi-rust 00012 device_codes (RFC 8628): pending_key holds the
+/// raw API key only between approval and the first successful poll.
+/// user_id is -1 while undecided (SQLite NULL would need COALESCE at
+/// every read; -1 is the sentinel, rows are deleted on consume paths).
+const MIGRATION_7: Migration = Migration {
+    version: 7i64,
+    name: "device_codes",
+    up: "CREATE TABLE device_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, device_code_hash TEXT NOT NULL UNIQUE, user_code TEXT NOT NULL UNIQUE, client_name TEXT NOT NULL DEFAULT '', client_ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', user_id INTEGER NOT NULL DEFAULT -1, pending_key TEXT, last_polled_at INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL); CREATE INDEX idx_device_user_code ON device_codes(user_code); CREATE INDEX idx_device_expires ON device_codes(expires_at);",
+}
+
 /// Local migration shape (the FFI shim is the DB layer now; the old
 /// `sql.Migration` type from pkg/sql is no longer used).
 pub struct Migration {
@@ -40,6 +76,10 @@ pub fn all_migrations() -> Vec<Migration> {
         Migration { version: MIGRATION_1.version, name: MIGRATION_1.name.clone(), up: MIGRATION_1.up.clone() },
         Migration { version: MIGRATION_2.version, name: MIGRATION_2.name.clone(), up: MIGRATION_2.up.clone() },
         Migration { version: MIGRATION_3.version, name: MIGRATION_3.name.clone(), up: MIGRATION_3.up.clone() },
+        Migration { version: MIGRATION_4.version, name: MIGRATION_4.name.clone(), up: MIGRATION_4.up.clone() },
+        Migration { version: MIGRATION_5.version, name: MIGRATION_5.name.clone(), up: MIGRATION_5.up.clone() },
+        Migration { version: MIGRATION_6.version, name: MIGRATION_6.name.clone(), up: MIGRATION_6.up.clone() },
+        Migration { version: MIGRATION_7.version, name: MIGRATION_7.name.clone(), up: MIGRATION_7.up.clone() },
     ]
 }
 

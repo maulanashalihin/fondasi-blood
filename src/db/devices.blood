@@ -1,0 +1,67 @@
+/// Device authorization codes (RFC 8628) reads; creates/transitions go
+/// through the group-commit writer. `pending_key` is never selected
+/// here — it only surfaces through the writer's consume job, once.
+namespace fondasi_blood
+
+@derive(Eq, Show)
+pub struct DeviceCode {
+    id: i64,
+    user_id: i64,
+    user_code: str,
+    client_name: str,
+    client_ip: str,
+    user_agent: str,
+    status: str,
+    last_polled_at: i64,
+    expires_at: i64,
+    created_at: i64,
+}
+
+fn device_from_bufs(out: Vec<i64>, codebuf: Vec<u8>, namebuf: Vec<u8>, ipbuf: Vec<u8>, uabuf: Vec<u8>, statusbuf: Vec<u8>) -> DeviceCode {
+    DeviceCode {
+        id: out[0u64],
+        user_id: out[1u64],
+        user_code: str_from_buf(codebuf, out[5u64].to_u64()),
+        client_name: str_from_buf(namebuf, out[6u64].to_u64()),
+        client_ip: str_from_buf(ipbuf, out[7u64].to_u64()),
+        user_agent: str_from_buf(uabuf, out[8u64].to_u64()),
+        status: str_from_buf(statusbuf, out[9u64].to_u64()),
+        last_polled_at: out[2u64],
+        expires_at: out[3u64],
+        created_at: out[4u64],
+    }
+}
+
+pub fn find_device_by_hash(path: str, hash: str) -> Option<DeviceCode> needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+    let codebuf: Vec<u8> = zero_buf(64u64)
+    let namebuf: Vec<u8> = zero_buf(512u64)
+    let ipbuf: Vec<u8> = zero_buf(128u64)
+    let uabuf: Vec<u8> = zero_buf(1024u64)
+    let statusbuf: Vec<u8> = zero_buf(64u64)
+    let rc: i32 = Shim.device_by_hash(path, hash, mut out, mut codebuf, mut namebuf, mut ipbuf, mut uabuf, mut statusbuf)
+    if rc == 1 {
+        return .None
+    }
+    if rc != 0 {
+        fail DbError.Failed
+    }
+    .Some(device_from_bufs(out, codebuf, namebuf, ipbuf, uabuf, statusbuf))
+}
+
+pub fn find_device_by_user_code(path: str, code: str) -> Option<DeviceCode> needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+    let codebuf: Vec<u8> = zero_buf(64u64)
+    let namebuf: Vec<u8> = zero_buf(512u64)
+    let ipbuf: Vec<u8> = zero_buf(128u64)
+    let uabuf: Vec<u8> = zero_buf(1024u64)
+    let statusbuf: Vec<u8> = zero_buf(64u64)
+    let rc: i32 = Shim.device_by_user_code(path, code, mut out, mut codebuf, mut namebuf, mut ipbuf, mut uabuf, mut statusbuf)
+    if rc == 1 {
+        return .None
+    }
+    if rc != 0 {
+        fail DbError.Failed
+    }
+    .Some(device_from_bufs(out, codebuf, namebuf, ipbuf, uabuf, statusbuf))
+}

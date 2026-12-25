@@ -1,0 +1,105 @@
+/// API tokens table reads (`fondasi_…` personal tokens; creates,
+/// revokes and touches go through the group-commit writer).
+/// Hashes only are stored — raw keys are shown exactly once.
+namespace fondasi_blood
+
+@derive(Eq, Show)
+pub struct ApiToken {
+    id: i64,
+    user_id: i64,
+    name: str,
+    suffix: str,
+    created_at: i64,
+    last_used_at: i64,
+}
+
+pub fn find_token_by_hash(path: str, hash: str) -> Option<ApiToken> needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+    let namebuf: Vec<u8> = zero_buf(512u64)
+    let suffixbuf: Vec<u8> = zero_buf(64u64)
+    let rc: i32 = Shim.token_by_hash(path, hash, mut out, mut namebuf, mut suffixbuf)
+    if rc == 1 {
+        return .None
+    }
+    if rc != 0 {
+        fail DbError.Failed
+    }
+    .Some(ApiToken {
+        id: out[0u64],
+        user_id: out[1u64],
+        name: str_from_buf(namebuf, out[4u64].to_u64()),
+        suffix: str_from_buf(suffixbuf, out[5u64].to_u64()),
+        created_at: out[3u64],
+        last_used_at: out[2u64],
+    })
+}
+
+/// Active (non-revoked) tokens for the settings list, newest first.
+pub fn list_tokens(path: str, user_id: i64) -> Vec<ApiToken> needs { Shim } fails { DbError } {
+    let vals: Vec<i64> = zero_i64_buf(5u64 * 100u64)
+    let ncap: u64 = 4096u64
+    let scap: u64 = 1024u64
+    loop {
+        let names: Vec<u8> = zero_buf(ncap)
+        let suffixes: Vec<u8> = zero_buf(scap)
+        let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+        let rc: i32 = Shim.token_list_flat(path, user_id, mut vals, mut names, mut suffixes, mut out)
+        if rc < 0 {
+            fail DbError.Failed
+        }
+        if out[5u64] == 1i64 {
+            let nneed: u64 = out[2u64].to_u64()
+            let sneed: u64 = out[4u64].to_u64()
+            if nneed > ncap { ncap = nneed }
+            if sneed > scap { scap = sneed }
+            continue
+        }
+        let rows: u64 = out[0u64].to_u64()
+        let tokens: Vec<ApiToken> = Vec.new()
+        let noff: u64 = 0u64
+        let soff: u64 = 0u64
+        for i in 0..rows {
+            let nl: u64 = vals[5u64 * i + 3u64].to_u64()
+            let sl: u64 = vals[5u64 * i + 4u64].to_u64()
+            let name: str = try { std.bytes.to_str(names.view_of()[noff..noff + nl])? } catch { _ => "" }
+            let suffix: str = try { std.bytes.to_str(suffixes.view_of()[soff..soff + sl])? } catch { _ => "" }
+            tokens.push(ApiToken {
+                id: vals[5u64 * i],
+                user_id,
+                name,
+                suffix,
+                created_at: vals[5u64 * i + 2u64],
+                last_used_at: vals[5u64 * i + 1u64],
+            })
+            noff = noff + nl
+            soff = soff + sl
+        }
+        return tokens
+    }
+}
+
+/// `YYYY-MM-DD` for an epoch-ms timestamp ("" for 0). Civil-from-days
+/// algorithm (Howard Hinnant), valid for the date range we store.
+pub fn fmt_date_ms(ms: i64) -> str {
+    if ms <= 0i64 { return "" }
+    let days: i64 = ms / 86400000i64
+    let z: i64 = days + 719468i64
+    let era: i64 = if z >= 0i64 { z } else { z - 146096i64 } / 146097i64
+    let doe: i64 = z - era * 146097i64
+    let yoe: i64 = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let y: i64 = yoe + era * 400i64
+    let doy: i64 = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp: i64 = (5i64 * doy + 2i64) / 153i64
+    let d: i64 = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let m: i64 = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    let yy: i64 = if m <= 2i64 { y + 1i64 } else { y }
+    let ms2: str = if m < 10i64 { "0${m}" } else { "${m}" }
+    let ds: str = if d < 10i64 { "0${d}" } else { "${d}" }
+    "${yy}-${ms2}-${ds}"
+}
+
+/// Display form of last use (fondasi-rust `last_used_text`): the date,
+/// or "" when never used.
+pub fn token_last_used_text(tok: ApiToken) -> str {
+    fmt_date_ms(tok.last_used_at)
+}
