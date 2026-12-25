@@ -364,7 +364,11 @@ test "validate title and note errors (todos_ops/notes validation parity)" {
 test "date formatting and uptime (healthz_started_at_uptime parity)" {
     assert fmt_date_ms(0i64) == ""
     assert fmt_date_ms(1700000000000i64) == "2023-11-14"
-    assert fmt_date_ms(86400000i64) == "1970-01-02"
+    // Monotonic-clock values (uptime ms, not epoch) never render as dates.
+    assert fmt_date_ms(86400000i64) == ""
+    assert fmt_date_ms(50435649i64) == ""
+    let mono_tok: ApiToken = ApiToken { id: 1i64, user_id: 1i64, name: "".clone(), suffix: "".clone(), created_at: 50435649i64, last_used_at: 50435649i64 }
+    assert token_last_used_text(mono_tok) == ""
     assert fmt_uptime(5i64) == "5s"
     assert fmt_uptime(65i64) == "1m5s"
     assert fmt_uptime(3661i64) == "1h1m1s"
@@ -3170,3 +3174,4 @@ test "api body limit, broken writer begin and register 500 (api/db parity)" {
         }
     }
 }
+

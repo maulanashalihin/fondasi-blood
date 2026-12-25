@@ -27,8 +27,13 @@ fn api_user(cfg: Config, wsink: std.sync.Sink<WriteJob>, req: http.Request) -> R
         .None => .Err(json_err_response(401u16, "authentication required")),
         .Some(t) => {
             // Refresh last-used at most hourly — the hot path stays read-only.
+            // The == 0 arm matters: Blood's Clock is monotonic ms since
+            // boot (not epoch like Rust's now_secs), so a never-used
+            // token's 0 sentinel is NOT safely ancient during the first
+            // hour after boot — without it the first touch is skipped
+            // until the machine has been up an hour (caught by Linux CI).
             let now: i64 = now_ms()
-            if now - t.last_used_at > 3600000i64 {
+            if t.last_used_at == 0i64 || now - t.last_used_at > 3600000i64 {
                 let _ = touch_api_token_via(wsink, t.id, now)
             }
             .Ok(t.user_id)

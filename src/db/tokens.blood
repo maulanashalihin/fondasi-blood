@@ -80,8 +80,12 @@ pub fn list_tokens(path: str, user_id: i64) -> Vec<ApiToken> needs { Shim } fail
 
 /// `YYYY-MM-DD` for an epoch-ms timestamp ("" for 0). Civil-from-days
 /// algorithm (Howard Hinnant), valid for the date range we store.
+/// Values below 2000-01-01 epoch-ms also render "" — this app's stored
+/// timestamps come from the monotonic Blood clock (see `now_ms`), not
+/// the wall clock, so small values are uptime, not calendar dates;
+/// showing them would print bogus 1970 dates in the UI.
 pub fn fmt_date_ms(ms: i64) -> str {
-    if ms <= 0i64 { return "" }
+    if ms < 946684800000i64 { return "" }
     let days: i64 = ms / 86400000i64
     let z: i64 = days + 719468i64
     let era: i64 = if z >= 0i64 { z } else { z - 146096i64 } / 146097i64
