@@ -1,152 +1,316 @@
+<p align="center">
+  <img src="docs/logo.svg" width="128" alt="fondasi-blood logo">
+</p>
+
 # fondasi-blood
 
-Production-shaped starter for small Blood web apps: **auth + a CRUD
-example + SQLite in one static binary**. The Blood sibling of
-[fondasi-rust](https://github.com/maulanashalihin/fondasi-rust) (and,
-further back, fondasi Go): same boring parts wired up front — config
-validation, migrations, sessions, CSRF, security headers, tests,
-deploy prompts — so the app is cheap to run in year two.
+[![CI](https://github.com/maulanashalihin/fondasi-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/maulanashalihin/fondasi-blood/actions)
+[![Blood](https://img.shields.io/badge/blood-0.0.22%2B-red)](https://blood-lang.org)
+[![SQLite](https://img.shields.io/badge/SQLite-3.50.4-003B57?logo=sqlite)](https://www.sqlite.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Deploy footprint is one binary plus `.env` plus one SQLite file.
-No Node, no asset build step, no `web/` folder to sync: CSS/JS are
-embedded constants served by the binary itself.
+Production starter for small Blood web apps: auth + CRUD + SQLite in
+one static binary, one file. Blood sibling of
+[fondasi-rust](https://github.com/maulanashalihin/fondasi-rust) —
+`http.Exchange + WorkerLane + FFI SQLite shim (vendored amalgamation,
+no system libs) + HtmlBuf templates + argon2id`, enhanced partials
+without JavaScript dependencies.
 
-- **Repo:** [github.com/maulanashalihin/fondasi-blood](https://github.com/maulanashalihin/fondasi-blood)
-- **Benchmark write-up:** [fondasi.dev — fondasi-blood benchmark](https://fondasi.dev/guides/en/fondasi-blood-benchmark)
-- **Language:** [Blood](https://blood-lang.org) (anomalyco/blood), pinned to v0.0.22+
+**Deploy with prompts your AI agent follows.**
+Finished binary built at home, hash-verified upload, swap keeping
+`server.prev` for instant rollback. No toolchain on the server.
 
-**Architecture (FFI rewrite):** the HTTP layer is `http.Exchange` +
-`WorkerLane` — the static `/health` and static assets are answered
-inline by the reactor, DB routes (including the DB-ping `/healthz`)
-run on a worker pool and call a thin C shim over the vendored
-SQLite amalgamation (`ffi/sqlite3.c`) directly (thread-local
-connections, cached prepared statements, no pool checkout). All writes
-(register, sessions, todo mutations) funnel through one group-commit
-writer actor: drain queued jobs → one transaction → replies after
-commit. Lists are paginated (`PER_PAGE=10`, fondasi-rust parity) so page
-weight stays bounded as data grows. Measured on the M4 under the
-[fondasi.dev benchmark protocol](https://fondasi.dev/benchmarks) this
-shape matches or beats fondasi-rust (ntex) on most rows — see
-*Performance* below.
+> **Safe for non-coders:** you never touch code — describe features in
+> words and your AI agent builds, tests, and deploys them. Start here:
+> [vibecoder guide](#vibecoder-guide-no-coding-needed).
 
-> **Crypto warning.** Upstream Blood marks `std.crypto` early
-> pre-alpha and unaudited ("don't use them in production"). Password
-> hashing here is textbook argon2id (RFC 9106 vector-tested), but
-> treat `src/auth/password.blood` as a labeled swap point if you need audited
-> crypto for a real launch.
+> **Read the crypto warning** below before shipping: upstream Blood
+> marks `std.crypto` pre-alpha and unaudited. Password hashing here is
+> textbook argon2id (RFC 9106 vector-tested) behind a labelled swap
+> point.
 
-## Quickstart
+## first time here? read this first
 
-With the fondasi CLI (installs Blood + clones this starter):
+- **Want an app without coding?** Skip to the
+  [vibecoder guide](#vibecoder-guide-no-coding-needed). You only talk,
+  the agent does the rest.
+- **Want to code / evaluate?** Read [why fondasi?](#why-fondasi) (2 min),
+  then [quickstart](#quickstart) to run it locally.
+- **Coming from fondasi-rust?** Jump to
+  [stack](#stack) and the [scorecard](#starter-scorecard-dec-2026) —
+  same flows, different language tradeoffs.
+- **Ready to ship?** Jump to [deploy](#deploy).
+
+## why fondasi?
+
+Most templates get you a pretty homepage fast, then leave auth,
+security, tests, and maintenance to you. Fondasi does those boring
+parts up front, so the app is still cheap, secure, and easy to run
+in year two.
+
+- **One binary, one file.** No Node, no npm, no managed-database
+  bill. The app is a single 3.6MB binary; the database is a single
+  SQLite file. A $6 VPS runs it comfortably, and backup is copying
+  one file.
+- **Safe out of the box.** argon2id passwords, CSRF on every form in
+  prod, rate-limited auth, security headers, HttpOnly sessions — the
+  checklist items most starters leave as TODO are done *and covered
+  by tests*.
+- **Refactor with the checker watching.** Blood's ownership checker
+  resolves every service call (`needs { Shim, ... }`) at compile
+  time, templates escape by construction (`HtmlBuf` → `SafeHtml`),
+  and SQL is typed shim calls — breaks surface at `blood check`,
+  not in front of your users.
+- **Built for AI agents — and the humans prompting them.** `AGENTS.md`
+  encodes every convention (routes, pagination, tests, CSRF), and
+  `prompts/` ships your VPS while you watch. Describe features in
+  words; guardrails are code, not wishes.
+- **Boring operations.** `blood check` + `blood test` green means
+  shippable. One process, one file, `journalctl` — nothing to learn
+  when it breaks at 2 AM.
+
+## quickstart
+
+**Option A — installer (recommended):**
+
+macOS & Linux:
 
 ```sh
-fondasi setup --blood       # or curl -fsSL https://fondasi.dev/install.sh | sh -s -- --blood
+curl -fsSL https://fondasi.dev/install.sh | sh -s -- --blood
 fondasi new blood my-app
-cd my-app
-./scripts/dev.sh dev        # open http://127.0.0.1:8081 — register, add a todo
+# open my-app in your AI agent and say "run the dev server"
+# or run it yourself: cd my-app && ./scripts/dev.sh dev   # → http://localhost:8081
 ```
 
-By hand:
+Windows: Blood on Windows is experimental upstream — follow the
+[Windows guide](https://blood-lang.org), then run `fondasi setup --blood`
+and `fondasi new blood my-app` as above.
+
+One command installs the `fondasi` helper plus Blood v0.0.22+ via the
+official installer (`~/.blood/bin`). Refresh later with
+`fondasi setup --blood`; verify anytime with `fondasi doctor`.
+
+<details>
+<summary>What the installer does (and if something fails)</summary>
+
+- Installs only what's missing: Blood (official installer, into
+  `~/.blood`), nothing else — there is no scaffolder binary to compile;
+  `fondasi new blood` clones this starter and strips `.git`.
+- Needs `curl` + `git` already present. Blood itself needs Clang 16+
+  on Linux / Xcode Command Line Tools on macOS.
+- `command not found` after install? Open a new terminal so
+  `~/.local/bin` and `~/.blood/bin` land on your `PATH`, or export
+  `PATH="$HOME/.blood/bin:$PATH"` manually.
+- Already have an older Blood? `fondasi setup --blood` updates it
+  (`blood update`, falling back to the official installer). An existing
+  `~/.blood/toolchains/v0.0.22` also satisfies the check.
+</details>
+
+**Option B — GitHub template:** click **Use this template**, clone your
+copy, then:
 
 ```sh
-curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
-export PATH="$HOME/.blood/bin:$PATH"
-git clone https://github.com/maulanashalihin/fondasi-blood my-app && cd my-app
 cp .env.example .env
-./scripts/dev.sh dev        # or: ./scripts/dev.sh dev-bg (detached, agent-friendly)
-# open http://127.0.0.1:8081 — register an account, add a todo
+./scripts/dev.sh dev   # → http://localhost:8081
 ```
 
-Requires the **Blood v0.0.22+** compiler (`fondasi setup --blood` installs
-it; `scripts/dev.sh` prefers `~/.blood/toolchains/v0.0.22` when present)
-plus Clang 16+ on Linux / Xcode Command Line Tools on macOS. First `dev`
-compiles the http dependency plus the vendored SQLite amalgamation
-once (tens of seconds); after that it's a few seconds.
+Use this template (not a plain `git clone`) when the code is yours to
+keep: you get your own repo with no fork relationship, ready to push —
+and the deploy flow assumes exactly that (your repo on GitHub,
+`deploy.env` pointing at your server).
 
-| Command | What it does |
-|---|---|
-| `./scripts/dev.sh dev` | check + build + serve in foreground |
-| `./scripts/dev.sh dev-bg` | build + detached server, waits for `/health` |
-| `./scripts/dev.sh status` | pid, URL, health, last log lines |
-| `./scripts/dev.sh logs` | last 50 log lines (`--follow` to tail) |
-| `./scripts/dev.sh restart` | stop + start again (rebuilds) |
-| `./scripts/dev.sh stop` | graceful stop |
-| `./scripts/dev.sh reset` | stop, delete dev DB, restart (migrations re-run) |
-| `./scripts/dev.sh check` / `test` | `blood check` / `blood test` |
-| `./scripts/dev.sh build` | release binary → `.fondasi-blood/app` |
+Just looking around (no GitHub account, no new repo)? This is enough to
+read, run, and test:
 
-Prefer raw `blood`? `blood check && blood test`, then
-`blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood`,
-load `.env` (`set -a; . ./.env; set +a`), run `./fondasi-blood`.
+```sh
+git clone https://github.com/maulanashalihin/fondasi-blood.git
+cd fondasi-blood && cp .env.example .env && ./scripts/dev.sh dev
+```
 
-## Vibecoder guide (no coding needed)
+### what to install (one-time)
 
-Open this folder in your AI agent and say **"run the dev server"**. It
-starts via `dev-bg` and gives you the URL. Then describe features in
-plain words (*"on the todos page, add a due date"*); the agent edits,
-runs `./scripts/dev.sh test`, and tells you to refresh — pages are
-server-rendered, so a refresh is all it takes.
+- Blood v0.0.22+ — `fondasi setup --blood`, or the official installer:
+  `curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`
+  (`scripts/dev.sh` prefers `~/.blood/toolchains/v0.0.22` when present)
+- git (`git --version`)
+- Clang 16+ (Linux) / Xcode Command Line Tools (macOS) — the SQLite
+  amalgamation and Blood programs compile with Clang
 
-Magic sentences the agent knows:
+First `dev` compiles the http dependency plus the vendored SQLite
+amalgamation once (tens of seconds); after that it's a few seconds.
 
-- *"check server status"* → exactly one server, healthy?
-- *"show me the logs"* → the agent reads the error for you.
-- *"restart the dev server"* → fixes most weird states (rebuilds).
-- *"reset the database"* → fresh schema, empty tables.
-- *"run the tests"* → proof nothing broke.
+## vibecoder guide (no coding needed)
 
-**Ship it:** point your agent at `@prompts/deploy-systemd.md` and
-answer its questions. Later updates: `@prompts/update-systemd.md`
-(no editing needed). The server only ever receives a finished binary
-(hash-verified) — nothing is built there. See *Before you go live*
-below first.
+You never need to touch code or servers. Your AI agent does everything.
 
-## What you get
+### 1. Develop locally
+
+One-time setup: install the tools in
+[what to install](#what-to-install-one-time), then open this folder in your
+AI agent and say **"run the dev server"**. The agent starts it
+(`dev-bg`, detached) and gives you the URL (usually
+http://localhost:8081) — keep that tab open.
+
+The daily loop:
+
+1. Describe what you want in plain words, naming the page
+   (e.g. *"on the todos page, add a due date under each task"*).
+2. The agent implements it, runs `./scripts/dev.sh test`, and tells
+   you to refresh. Pages are server-rendered — a refresh is all it
+   takes.
+3. Click through it. If something looks wrong, just describe what you
+   see (or paste any error text) — never open code files yourself.
+
+Magic sentences when stuck (the agent knows these):
+
+- *"check server status"* — is exactly one server running?
+- *"show me the logs"* — the agent reads the error for you.
+- *"restart the dev server"* — fixes most weird states (rebuilds).
+- *"reset the database"* — wipes local data and starts fresh
+  (migrations re-run).
+- *"run the tests"* — proves nothing broke before you continue.
+
+Notes: never run two dev servers at once; if the agent says the port
+is taken, tell it to stop the other one first.
+
+### 2. Bring your own design
+
+Don't like the default look? Every page renders through one of three
+shells in `src/templates/layout.blood` (`layout` guest, `auth_layout`,
+`app_layout`) — swapping a shell re-skins its pages at once. Bring any
+sample (your own `index.html` works), paste it to your agent, and say:
+
+> *"Apply this file as the new shell. Keep every page working exactly
+> as before — only the look changes."*
+
+What the agent must preserve (remind it if needed):
+
+- The `<meta name="csrf-token">` and flash banner must survive the swap.
+- The nav must stay auth-aware (show login/register when logged out,
+  email + logout when logged in) — never a static nav.
+- Styles live in `APP_CSS` in `src/assets.blood` and reference the beUI
+  semantic tokens (`var(--…)`) — no palette literals outside the token
+  definitions. Sample CSS goes there; behavior goes in `APP_JS`.
+- No `onclick="..."` attributes and no inline event handlers (blocked
+  by our Content-Security-Policy) — behavior lives in external JS with
+  `data-enhance` form hooks.
+- React/Vue/Svelte samples **cannot** be pasted as-is — ask for the
+  *look* to be rebuilt as Blood `HtmlBuf` builders instead. Check the
+  sample's license first (avoid paid kits).
+
+### 3. Ship it
+
+1. Pick the deploy prompt (`prompts/deploy-systemd.md`), fill its 4
+   placeholders (app name, server, domain-or-`none`, port).
+2. Point your agent at the file (`@prompts/deploy-systemd.md` in terminal, or paste its contents in web chat) and answer its questions.
+3. Every time you push new code, do the same with `prompts/update-systemd.md` — no editing, no placeholders.
+
+Stay safe:
+
+- Only ever paste API keys to **your own** agent — never into public
+  chats, issues, or demos. Keys live in `deploy.env` (gitignored) and
+  on the server, nowhere else.
+- Never ask the agent to disable login, auth, or CSRF "just to test" —
+  the app refuses prod without a real `BASE_URL` on purpose.
+- Never edit files directly on the server — always update via the
+  update prompt (it backs up first).
+- If something breaks, send the agent the error text plus the logs
+  (`journalctl -u <app> -e`) — don't guess-fix.
+- Before inviting real users, complete [Before you go live](#before-you-go-live).
+
+## what you get
 
 Everything below works out of the box and is covered by tests:
 
-- **Auth**: register / login / logout. Passwords are argon2id in a
+- Auth: register / login / logout. Passwords are argon2id in a
   PHC-style string (`m=65536,t=3,p=1`); verification reads the cost
-  params back from the stored hash. Unknown-email logins verify
-  against a dummy hash so timing does not reveal account existence.
-- **Sessions**: 256-bit random token cookie (`HttpOnly`,
-  `SameSite=Lax`, `Secure` in prod, 30-day `Max-Age`). Only the
-  SHA-256 of the token is stored (DB, `sessions` table); logout
-  deletes the row, so it takes effect immediately.
-- **Example CRUD**: per-user todos, server-rendered with plain forms
-  that work without JavaScript. With JS enabled, `data-enhance`
-  forms submit via fetch and swap only `#todo-list` (the server
-  branches on the `HX-Request` header — real HTMX can be dropped in
-  later and speaks the same protocol). Lists are paginated
-  (`PER_PAGE=10`, `?page=N`, newest first; enhanced mutations return
-  page 1) so response size stays bounded no matter how many todos a
-  user accumulates. Titles are escaped by `http.HtmlBuf`; ownership
-  is scoped in SQL, so another user's todo is a 404 by construction.
-- **Health**: `GET /health` is a static inline `ok` (liveness, answered
+  params back from the stored hash, so raising constants keeps old
+  hashes verifiable. Unknown-email logins verify against a dummy
+  hash so timing does not reveal account existence.
+- Sessions: 256-bit random token cookie (`HttpOnly`, `SameSite=Lax`,
+  `Secure` in prod, 30-day `Max-Age`). Only the SHA-256 of the token
+  is stored (DB, `sessions` table); logout deletes the row, so it
+  takes effect immediately.
+- Example CRUD: per-user todos, server-rendered with plain forms that
+  work without JavaScript. With JS enabled, `data-enhance` forms
+  submit via fetch and swap only `#todo-list` (the server branches
+  on the `HX-Request` header — real HTMX can be dropped in later and
+  speaks the same protocol). Lists are paginated (`PER_PAGE=10`,
+  `?page=N`, newest first; enhanced mutations return page 1) so
+  response size stays bounded as data grows. Titles are escaped by
+  `http.HtmlBuf`; ownership is scoped in SQL, so another user's todo
+  is a 404 by construction.
+- Health: `GET /health` is a static inline `ok` (liveness, answered
   by the reactor with no DB work); `GET /healthz` runs a real
   `SELECT 1` ping on a worker and returns `503 unhealthy` if SQLite
   does not answer (readiness — byte-identical responses to
   fondasi-rust's `/healthz`).
-- **CSRF**: double-submit cookie (`fondasi_csrf` cookie vs hidden
+- CSRF: double-submit cookie (`fondasi_csrf` cookie vs hidden
   `csrf_token` field), enforced when `APP_ENV=prod`, skipped in dev
-  (fondasi parity), covered by the prod path in code review.
-- **Rate limiting**: fixed-window 30 auth attempts/minute in the app
+  (fondasi parity).
+- Rate limiting: fixed-window 30 auth attempts/minute in the app
   layer — deliberately global for one process; swap the store when
   scaling out.
-- **Security headers**: CSP, `nosniff`, frame denial, referrer
-  policy, HSTS in prod.
-- **Config**: validated once at boot from env (fail-fast, all
-  problems printed). Prod refuses a localhost `BASE_URL`.
-- **Migrations**: embedded `Migration` constants applied
-  forward-only at startup (each in its own transaction) with SHA-256
-  checksum tracking in `schema_migrations`.
-- **Tests**: `blood test` drives the real handlers + a real temp-file
+- Security headers: CSP, `nosniff`, frame denial, referrer policy,
+  HSTS in prod.
+- Config: validated once at boot from env (fail-fast, all problems
+  printed). Prod refuses a localhost `BASE_URL`.
+- Migrations: embedded `Migration` constants applied forward-only at
+  startup (each in its own transaction) with SHA-256 checksum
+  tracking in `schema_migrations`.
+- Tested: `blood test` drives the real handlers + a real temp-file
   SQLite database through `http.call` on the test App layer (shared
   dispatch with production, real group-commit writer forked in-test):
   password round-trip, legacy-cost hash verification,
-  home/health/healthz/static, register→CRUD→logout, wrong-password login.
+  home/health/healthz/static, register→CRUD→logout, wrong-password
+  login. CI runs `blood check` + `blood test` on every push.
 
-## Performance
+Not in v1 (deliberate scope): password reset/email, roles/admin,
+OAuth, file uploads, JSON API, Docker, or PostgreSQL variant — see
+[Not yet](#not-yet-deliberate-v1-scope).
+
+## stack
+
+Same fondasi DX and auth flows as fondasi-rust, rebuilt on Blood:
+
+| fondasi-rust | fondasi-blood |
+|---|---|
+| ntex 4 (tokio backend) | Blood `http.Exchange` + `WorkerLane` (reactor-inline static, worker pool for DB routes) |
+| rusqlite (bundled) + per-worker read connections + single-writer group commit | FFI shim over vendored SQLite 3.50.4 amalgamation: thread-local connections, cached prepared statements, single group-commit writer actor |
+| askama (compiled, type-checked) | `http.HtmlBuf` builders → `SafeHtml` (escaped by construction) |
+| argon2 (RustCrypto, same PHC `$argon2id$v=19$m=65536,t=3,p=1`) | Blood `std.crypto` argon2id, same PHC params (swap point — upstream crypto is unaudited) |
+| Double-Submit-Cookie middleware (on, except `APP_ENV=dev`) | Same double-submit semantics (`fondasi_csrf` cookie vs field) |
+| session cookie | Same `fondasi_session` semantics (HttpOnly, SameSite=Lax, Secure iff prod) |
+| rusqlite_migration (embedded `.sql`) | Embedded `Migration` consts, SHA-256 checksum-tracked, forward-only |
+| Tailwind CLI + esbuild, hashed manifest | Embedded `APP_CSS`/`APP_JS` constants (beUI tokens) — no asset build step |
+
+DB layer follows the same pattern as its siblings (typed functions
+over raw SQL, one file per domain) — no ORM, no codegen. Blood's
+checker is the compile-time boundary: every DB function declares
+`needs { Shim }`, handlers declare the services they may touch, and
+`blood check` refuses the rest.
+
+## starter scorecard (Dec 2026)
+
+Same box (Apple M4), same protocol — full table under
+[Performance](#performance) and on
+[fondasi.dev](https://fondasi.dev/guides/en/fondasi-blood-benchmark):
+
+| criterion | fondasi-go | fondasi-rust | fondasi-blood | edge |
+|---|---|---|---|---|
+| Correctness & security | argon2id, CSRF/ratelimit/headers, auth E2E tested, CI green | same checklist, auth E2E tested, `cargo audit` in CI, CI green | same checklist (CSRF prod-only like Rust), auth E2E tested, CI green | Tie (Blood crypto is the labelled caveat) |
+| DX | `make dev-bg/status/logs`, air reload, scaffolder | `just dev-bg/status/logs`, watch reload, scaffolder | `./scripts/dev.sh dev-bg/status/logs`, agent-driven loop, `fondasi new blood` scaffolder | Tie |
+| Operability | local build + hash-verified upload, 0.27s swap measured | local build + hash-verified upload, 0.27s swap + `server.prev` live-tested | local release build + hash-verified upload via prompt, `server.prev` rollback in prompt | Tie |
+| Frontend | templ + HTMX partials, hashed manifest | askama + HTMX partials, hashed manifest | HtmlBuf + `data-enhance` partials (HTMX-compatible), embedded CSS/JS, no build step | Tradeoff |
+| Performance | writes ~49k/s integrated | leads login/logout | leads healthz/home/todos/static/bench rows | Blood on DB rows, Rust on auth pages |
+| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~20s release rebuild (amalgamation incl.), 3.6MB | Go builds, Blood ships smallest |
+| Maintainability | sqlc codegen; CI ~1 min | hand-written queries; CI ~9 min | hand-written shim queries; CI `check`+`test` in seconds | Tradeoff |
+
+Bottom line: operations are at parity — pick by language and
+iteration style, not by checklist. Blood's catch is upstream maturity
+(pre-alpha), stated plainly below.
+
+## performance
 
 Measured December 25, 2026 on an Apple M4 (10 cores), localhost,
 `wrk -t4 -c100 -d10s` per endpoint, release binaries, `APP_ENV=dev`,
@@ -155,8 +319,8 @@ rounds — the [fondasi.dev benchmark protocol](https://fondasi.dev/benchmarks).
 Writes are count-verified by row delta. Full methodology and caveats:
 [fondasi-blood benchmark](https://fondasi.dev/guides/en/fondasi-blood-benchmark).
 
-| Endpoint | fondasi-blood | fondasi-rust (ntex) |
-|---|---:|---:|
+| endpoint | fondasi-blood | fondasi-rust (ntex) |
+|---|---|---|
 | `GET /healthz` (DB ping, identical response) | 152k rps | 107k rps |
 | `GET /` home | 134k rps | 97k rps |
 | `GET /login` | 140k rps | 159k rps |
@@ -170,11 +334,22 @@ Read deltas, not absolutes — laptop numbers move run to run. The
 `/bench/notes` rows have identical request/response semantics on both
 stacks (measured via a temporary harness copy, reverted after);
 HTML rows measure each starter's own templates. There is deliberately
-no `/bench/notes` in this app.
+no `/bench/notes` in this app. Cold boot to first traffic measured
+58ms here vs 61ms for fondasi-rust on the same box.
 
-## Configuration
+> **Crypto warning.** Upstream Blood marks `std.crypto` early
+> pre-alpha and unaudited ("don't use them in production"). Password
+> hashing here is textbook argon2id (RFC 9106 vector-tested), but
+> treat `src/auth/password.blood` as a labeled swap point if you need
+> audited crypto for a real launch. Blood itself is pre-alpha with no
+> compatibility promise before 1.0 — pin a v0.0.22+ toolchain.
 
-| Variable | Default | Notes |
+## configuration
+
+Same names as fondasi-rust (`.env` files are interchangeable where
+both define them):
+
+| var | default | notes |
 |---|---|---|
 | `PORT` | `8081` | listen port (1–65535) |
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
@@ -182,7 +357,9 @@ no `/bench/notes` in this app.
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
 | `WORKERS` | `16` | Worker-pool size for DB routes (1–1024, clamped to host limit). More = deeper write batches, more read contention |
 
-## Structure
+## development
+
+### structure
 
 ```
 package.blood       manifest (src: "src" points at the sources below)
@@ -192,12 +369,12 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ├── config.blood    env read once, validated, fail-fast
 ├── util.blood      now_ms, constant-time equality, substring search
 ├── validate.blood  form-shape checks (valid_email/password/title)
-├── assets.blood    APP_CSS / APP_JS embedded constants
+├── assets.blood    APP_CSS / APP_JS / FAVICON_SVG embedded constants
 ├── handler/
 │   ├── router.blood  FondasiRoutes (Exchange) + FondasiWorker (WorkerHandler) + FondasiAppTest: the single route registry + thin dispatch + auth rate limit
 │   ├── home.blood    / + /health + /healthz (DB ping) + /static/*
 │   ├── auth.blood    /login, /register, /logout handlers
-│   └── todos.blood   /todos* handlers (page, create, toggle, delete)
+│   └── todos.blood   /todos* handlers (paginated page, create, toggle, delete)
 ├── db/
 │   ├── ffi.blood         shareable Shim extern service (all SQLite C ops) + DbError
 │   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db() (checksum-tracked)
@@ -219,16 +396,50 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   └── pages.blood       home, auth pages, todos page/fragment, error (HtmlBuf → SafeHtml)
 └── app_tests.blood http.call end-to-end suite
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
+docs/logo.svg         README logo (same artwork as the favicon, Blood-red slab)
 justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
 prompts/            deploy-systemd.md, update-systemd.md
+.github/workflows/  ci.yml (blood check + blood test)
 ```
 
 Blood has no `include_str!` and no template files, so migrations are
 string constants and pages are builder functions — that is the
 Blood-native shape of the fondasi pattern, not a compromise.
 
-## Adding a feature
+### dev server: human vs agent
+
+| Command | What it does |
+|---|---|
+| `./scripts/dev.sh dev` | check + build + serve in foreground |
+| `./scripts/dev.sh dev-bg` | build + detached server, waits for `/health` |
+| `./scripts/dev.sh status` | pid, URL, health, last log lines |
+| `./scripts/dev.sh logs` | last 50 log lines (`--follow` to tail) |
+| `./scripts/dev.sh restart` | stop + start again (rebuilds) |
+| `./scripts/dev.sh stop` | graceful stop |
+| `./scripts/dev.sh reset` | stop, delete dev DB, restart (migrations re-run) |
+| `./scripts/dev.sh check` / `test` | `blood check` / `blood test` |
+| `./scripts/dev.sh build` | release binary → `.fondasi-blood/app` |
+
+Prefer raw `blood`? `blood check && blood test`, then
+`blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood`,
+load `.env` (`set -a; . ./.env; set +a`), run `./fondasi-blood`.
+
+- Human: `./scripts/dev.sh dev` (foreground, Ctrl+C to stop).
+- AI agent: `dev-bg` (detached), then `status` / `logs` / `stop` /
+  `restart` / `reset` as needed. After editing `.blood` files, run
+  `restart` (it rebuilds). Never run two servers.
+
+### testing
+
+```sh
+./scripts/dev.sh check   # blood check
+./scripts/dev.sh test    # blood test — http.call E2E over temp-file DBs
+```
+
+CI (`.github/workflows/ci.yml`) runs the same two on every push.
+
+### adding a feature
 
 Same steps every time (example: posts):
 
@@ -259,7 +470,44 @@ Same steps every time (example: posts):
    then click through it (restart the bg server to pick up changes —
    `dev-bg` rebuilds on every start).
 
-## Before you go live
+## deploy
+
+You need: a VPS with SSH access, this repo pushed to GitHub, and
+optionally a domain (write `none` in the prompt if you don't have one —
+the app will run on `http://SERVER_IP:PORT`).
+
+### How it works — deploy theory in 30 seconds
+
+The server is deliberately dumb: it only stores the finished app
+(binary + `.env` + database) and runs it. Nothing is ever built or
+edited on the server — no toolchain, no git clone, no surprises.
+
+1. **Build at home.** Your machine builds the release binary
+   (`blood build --release --opt 3 --lto full`) and hashes it.
+2. **Ship, then verify.** The agent uploads to `/tmp` on the server
+   and re-checks the hash — a corrupted upload is caught before
+   anything stops.
+3. **Swap.** Stop the service, keep the old binary as `server.prev`,
+   move the new binary in, start.
+4. **Rollback is one copy.** If health checks fail, the previous
+   binary is restored in seconds. The database was backed up first
+   (`sqlite3 .backup`), so data can come back too.
+
+That whole flow lives in `prompts/` — one file per job:
+
+| target | first deploy | routine update |
+|---|---|---|
+| bare VPS (systemd) | `prompts/deploy-systemd.md` | `prompts/update-systemd.md` |
+
+First-deploy prompts open with placeholders for you to fill (app name,
+server, domain-or-`none`, port); update prompts need no editing at
+all. Reference the file from your agent
+(`@prompts/deploy-systemd.md` in terminal, or paste its contents in
+web chat), answer its questions, and read the green checks (matching
+hashes, health 200, backup kept). Rollback steps are inside if
+anything is red — no manual SSH or `systemctl` from you, ever.
+
+### Before you go live
 
 - [ ] `APP_ENV=prod` and `BASE_URL` is your real `https://` domain
       (the app refuses to boot otherwise).
@@ -281,3 +529,7 @@ module; a PG template would reuse the worker-offload route plan).
 The boring core — config, migrations, sessions, headers, tests,
 dev/deploy lifecycle — is the part that should not be reinvented per
 project.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
