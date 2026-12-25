@@ -6,6 +6,9 @@ namespace fondasi_blood
 @derive(Eq, Show)
 pub struct Config {
     pub port: u16,
+    /// Bind address as IPv4 u32 (127.0.0.1 default, 0.0.0.0 for
+    /// direct-to-port edge routing such as Cloudflare Origin Rules).
+    pub bind_addr: u32,
     pub db_path: str,
     pub base_url: str,
     /// "dev" or "prod". prod enables CSRF checks and Secure cookies.
@@ -66,6 +69,14 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
         std.Overflow => problems.push("WORKERS must be between 1 and 1024"),
     }
 
+    let bind_raw: str = env_or("BIND_ADDR", "127.0.0.1")
+    let bind_addr: u32 = http.LOOPBACK
+    if bind_raw == "0.0.0.0" {
+        bind_addr = 0u32
+    } else if bind_raw != "127.0.0.1" {
+        problems.push("BIND_ADDR must be 127.0.0.1 (default) or 0.0.0.0")
+    }
+
     let base_url: str = env_or("BASE_URL", "http://localhost:8082")
     if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
         problems.push("BASE_URL must start with http:// or https://")
@@ -77,6 +88,7 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
     if problems.len() == 0u64 {
         .Some(Config {
             port,
+            bind_addr,
             db_path: env_or("DB_PATH", "./data/app.db"),
             base_url,
             env,

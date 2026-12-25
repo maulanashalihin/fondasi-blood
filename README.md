@@ -353,6 +353,7 @@ both define them):
 | var | default | notes |
 |---|---|---|
 | `PORT` | `8082` | listen port (1–65535) |
+| `BIND_ADDR` | `127.0.0.1` | bind address; `0.0.0.0` only when an edge/proxy reaches this port directly (e.g. Cloudflare Origin Rule) |
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
 | `BASE_URL` | `http://localhost:8082` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |

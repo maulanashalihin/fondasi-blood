@@ -41,6 +41,7 @@ Placeholders:
 
    ```dotenv
    PORT=<PORT>
+   # BIND_ADDR=0.0.0.0  # uncomment only when an edge (e.g. Cloudflare Origin Rule) reaches this port directly; default 127.0.0.1 behind a local proxy
    DB_PATH=/opt/APP/data/app.db
    BASE_URL=https://<DOMAIN>     # or http://SERVER_IP:<PORT> when DOMAIN=none
    APP_ENV=prod
