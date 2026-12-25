@@ -103,8 +103,10 @@ code structurally consistent.
    items, never as new footer buttons. The mobile drawer is Alpine
    `x-show`/`x-transition` on the wrapper's `drawer` state
    (`x-ref`s `menuToggle`/`drawerClose`); scroll-lock comes from the
-   wrapper's `x-effect`. Server feedback = the flash banner; client
-   feedback = toasts. Forms may use `hx-post` etc. directly (HTMX is
+   wrapper's `x-effect`. Server feedback arrives as flash toasts
+   (kind|msg cookie, base64url — see `middleware/flash.blood`; the
+   toast-init span seeds the stack, no inline banner anywhere).
+   Forms may use `hx-post` etc. directly (HTMX is
    loaded and `htmx:configRequest` adds the CSRF header), or keep
    `data-enhance` (custom fetch speaking the same HX-Request +
    fragment protocol). Icons come from `icon_svg()`. Trap:
@@ -141,6 +143,25 @@ code structurally consistent.
    Never hand-edit the generated file; custom CSS belongs in
    `input.css` only for tokens/base/keyframes/the sidebar-collapse
    rules/Alpine transition hooks.
+
+9. **Machine group** (route ids 27–43 in `handler/router.blood`):
+   Bearer JSON API (`/api/v1/todos|notes` CRUD mirroring Rust shapes
+   and error texts), device flow (`/api/v1/device/start|token` +
+   `/device` approval pages), `GET /events` SSE (SseHub "health"
+   topic, 5s ticker frames with uptime only — no queue depth until a
+   jobs queue exists), and the bench harness (`/bench/notes`, only
+   when `ENABLE_BENCH=true`, else 404). Machine routes skip CSRF
+   (Bearer replaces cookies there) and sit on the auth rate limiter
+   (device start/token included; the limiter is still the global
+   documented swap point, not per-IP). API bodies accept JSON or
+   urlencoded forms; multipart is NOT supported (Blood's form parser
+   is urlencoded-only — Rust accepts multipart, we document the gap).
+   `?format=json` on HTML list pages is gated by `ENABLE_JSON_API`
+   (default off) exactly like Rust. Deviations from Rust that are
+   deliberate until mail lands: register duplicates get an adapted
+   anti-enumeration copy ("Account created — please sign in."), and
+   there is no email verification / password-reset / OAuth surface
+   at all (no TLS/HTTP client in Blood yet).
 
 ## Auth invariants (do not break)
 
@@ -179,7 +200,11 @@ code structurally consistent.
 - Toolchain: Blood **v0.0.23+** (`scripts/dev.sh` prefers
   `~/.blood/toolchains/v0.0.23` when present). Tests run against a
   temp-file DB per test (unique path + `reset_db` DROP) — the Shim
-  switches thread-local connections by path.
+  switches thread-local connections by path. For Blood syntax/stdlib
+  beyond the patterns already in this repo, consult the pinned
+  toolchain's own docs (`share/skill/SKILL.md` + `references/` under
+  that same toolchain dir) and grep the stdlib source in its
+  `std-store/` — never guess an API name or signature.
 - There is deliberately no `/bench/notes` endpoint in this app.
   Benchmarks measure the shipped binary from an external temporary
   copy (see README *Performance*); do not add bench routes here.

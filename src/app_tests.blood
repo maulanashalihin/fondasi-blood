@@ -798,7 +798,7 @@ test "json api notes lifecycle (json_api_mutations parity)" {
         let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
         raw_sink.release()
         defer wsink.release()
-        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_subscription_placeholder(j) }
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
             provide { FondasiAppTest(test_cfg(db_path), wsink) } {
@@ -834,10 +834,6 @@ test "json api notes lifecycle (json_api_mutations parity)" {
             std.tasks.Task.join_ok<()>(move wh)
         }
     }
-}
-
-fn consume_write_subscription_placeholder(move j: WriteJob) -> () {
-    consume_write_reply(j)
 }
 
 test "device flow happy path (device_flow_happy_path parity)" {
