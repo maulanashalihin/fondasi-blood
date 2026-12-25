@@ -21,6 +21,11 @@ code structurally consistent.
   statements in C. Reads call the shim directly from workers; writes
   go through the group-commit writer actor (`src/db/writer.blood`).
   No ORM, no codegen.
+- **Brand parity with fondasi-rust, one deliberate difference:** the
+  slab in the brand mark/favicon is Blood red `#FF0000` (Rust orange
+  `#F46623`). The favicon artwork is otherwise byte-identical to
+  Rust's (472B, served at `/static/favicon.svg`); the inline brand
+  mark in `templates/layout.blood` follows the same red.
 
 ## Layout (hard rules)
 
@@ -35,8 +40,11 @@ code structurally consistent.
    `src/middleware/`, rendering in `src/templates/`. Composition
    (the single route registry + thin dispatch) is
    `src/handler/router.blood` only: `FondasiRoutes` (Exchange,
-   reactor-inline health/static), `FondasiWorker` (WorkerHandler) and
-   `FondasiAppTest` (App, tests) all share `dispatch_worker`. New
+   reactor-inline static `/health` + static assets; `/healthz` is a
+   worker route), `FondasiWorker` (WorkerHandler) and
+   `FondasiAppTest` (App, tests) all share `dispatch_worker`. Route
+   ids are unique per path — an alias path needs its own id and
+   dispatch arm (a duplicated id fails boot). New
    domain = `src/db/<domain>.blood` (+ shim prepared statement in
    `ffi/shim.c` when the query shape is new) +
    `src/handler/<domain>.blood` + page functions in
@@ -51,6 +59,10 @@ code structurally consistent.
    handler checks. Handlers never build SQL strings by hand; the only
    SQL text outside `ffi/shim.c` is the migration consts and the
    migration bookkeeping queries in `src/db/migrations.blood`.
+   List reads are paginated (`LIMIT ? OFFSET ?` newest-first +
+   a `COUNT` for totals — `PER_PAGE` lives in the handler); never
+   fetch-all to render a page or compute stats (use the count
+   functions). Enhanced mutation responses return the first page.
 3. **Migrations are consts in `src/db/migrations.blood`**, registered in order in
    `all_migrations()`. Never edit an applied migration — add the
    next `MIGRATION_N`. (Blood has no `include_str!`; embedded string
@@ -108,6 +120,9 @@ code structurally consistent.
   `~/.blood/toolchains/v0.0.22` when present). Tests run against a
   temp-file DB per test (unique path + `reset_db` DROP) — the Shim
   switches thread-local connections by path.
+- There is deliberately no `/bench/notes` endpoint in this app.
+  Benchmarks measure the shipped binary from an external temporary
+  copy (see README *Performance*); do not add bench routes here.
 
 ## Style
 
