@@ -204,7 +204,12 @@ code structurally consistent.
   instrumented line coverage; the script docstring defines the
   metric, and `codecov.yml` ignores `src/main.blood` like
   fondasi-rust ignores `src/main.rs`). Run it locally with
-  `./scripts/dev.sh coverage`.
+  `./scripts/dev.sh coverage`. The coverage step is a hard gate: a
+  function with no test reachability outside the script's allowlist
+  (currently only `health_payload`, called solely by the production
+  SSE ticker) fails CI — new features without tests do not ship
+  green. Deliberate exceptions go through `--allow-uncovered` in the
+  script, never by deleting the gate.
 - Clock: `now_ms()` is **monotonic ms since boot, not epoch**
   (verified macOS + Linux). Safe for TTLs/intervals/ordering; never
   compare it against epoch timestamps, never treat a 0 sentinel as

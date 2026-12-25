@@ -15,8 +15,12 @@ name: CI
 #                    scripts/coverage_lcov.py emits a reachability-coverage
 #                    lcov (see its docstring for the exact metric) and we
 #                    upload it to Codecov, mirroring fondasi-rust's
-#                    llvm-cov -> Codecov flow. Upload is best-effort
-#                    (fail_ci_if_error: false); steps 1-3 are the gate.
+#                    llvm-cov -> Codecov flow. The coverage step is also
+#                    a gate: a new function that no test reaches fails
+#                    CI, so features cannot ship green without tests
+#                    (one deliberate allowlist exception today). The
+#                    Codecov upload itself is best-effort
+#                    (fail_ci_if_error: false).
 
 on:
   push:
@@ -50,7 +54,7 @@ jobs:
         run: blood check
       - name: Tests (blood test)
         run: blood test
-      - name: Coverage report (reachability lcov, see scripts/coverage_lcov.py)
+      - name: Coverage gate (reachability: new untested functions fail CI)
         run: python3 scripts/coverage_lcov.py lcov.info
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v5

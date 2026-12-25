@@ -449,7 +449,9 @@ load `.env` (`set -a; . ./.env; set +a`), run `./fondasi-blood`.
 
 CI (`.github/workflows/ci.yml`, Linux only) runs the same two plus a
 CSS-drift check and uploads reachability coverage to Codecov
-(`./scripts/dev.sh coverage` prints the same report locally).
+(`./scripts/dev.sh coverage` prints the same report locally). The
+coverage step is also a gate: a new function that no test reaches
+fails CI, so features do not ship green without tests.
 
 ### adding a feature
 

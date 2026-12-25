@@ -34,13 +34,23 @@ Limits: a name mentioned in a comment or string counts as referenced
 (slight over-approximation); branch-level execution is not measured.
 The value is regression signal: when a test stops exercising a
 function, coverage drops in CI and Codecov's trend shows it.
+
+Gate: the script FAILS (exit 1) when a function outside the allowlist
+has no test reachability, so a new feature whose functions no test
+touches turns CI red. The one current exception is health_payload,
+whose only caller is the production SSE ticker (outside the test
+lane). Deliberate exceptions go through --allow-uncovered=a,b
+(an empty value means no exceptions) and deserve a review note.
 """
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = sys.argv[1] if len(sys.argv) > 1 else "coverage-reachability.info"
+_args = sys.argv[1:]
+OUT = next((a for a in _args if not a.startswith("--")), "coverage-reachability.info")
+_allow_arg = next((a.split("=", 1)[1] for a in _args if a.startswith("--allow-uncovered")), None)
+ALLOW_UNCOVERED = {"health_payload"} if _allow_arg is None else {x for x in _allow_arg.split(",") if x}
 EXCLUDE = {"src/app_tests.blood", "src/generated_css.blood", "src/main.blood"}
 
 FN_RE = re.compile(r"^(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
@@ -197,6 +207,13 @@ def main():
         print("uncovered functions:")
         for u in uncovered:
             print(f"  {u}")
+    new_uncovered = [u for u in uncovered if u.rsplit(" ", 1)[-1] not in ALLOW_UNCOVERED]
+    if new_uncovered:
+        print("coverage gate FAILED: functions with no test reachability "
+              "(add tests, or allowlist deliberately via --allow-uncovered):", file=sys.stderr)
+        for u in new_uncovered:
+            print(f"  {u}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
