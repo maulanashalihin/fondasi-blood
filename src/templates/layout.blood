@@ -120,15 +120,74 @@ fn logout_form(mut b: html.Buffer, csrf: str, form_class: str, button_class: str
     b.close("form")
 }
 
-fn flash_banner(mut b: html.Buffer, flash: Option<str>) {
+/// Single-quoted JS string literal for Alpine expressions emitted
+/// into double-quoted HTML attributes: backslash/quote/control
+/// escapes for JS, `&quot;` for the attribute delimiter.
+fn js_str(s: str) -> str {
+    let sb: [u8] = s
+    let out: str = "'"
+    let i: u64 = 0u64
+    while i < sb.len() {
+        let c: u8 = sb[i]
+        if c == 92u8 {
+            out.push("\\\\")
+        } else if c == 39u8 {
+            out.push("\\'")
+        } else if c == 34u8 {
+            out.push("&quot;")
+        } else if c == 10u8 {
+            out.push("\\n")
+        } else if c == 13u8 {
+            out.push("\\r")
+        } else if c == 9u8 {
+            out.push("\\t")
+        } else {
+            out.push(s[i..i + 1u64].clone())
+        }
+        i = i + 1u64
+    }
+    out.push("'")
+    out
+}
+
+/// Server flash → toast seed (fondasi-rust `flash_toast_call` parity:
+/// success → title "Done", error → "Something went wrong", other
+/// kinds show the message as the title).
+fn flash_toast_init(mut b: html.Buffer, flash: Option<Flash>) {
     match flash {
-        .Some(msg) => {
-            b.open("div", [("class", "mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground shadow-sm"), ("role", "status")])
-            b.text(msg)
-            b.close("div")
+        .Some(f) => {
+            let parts: (str, str, str) = match f.kind.clone() {
+                "success" => (f.kind.clone(), "Done".clone(), f.msg.clone()),
+                "error" => (f.kind.clone(), "Something went wrong".clone(), f.msg.clone()),
+                _ => (f.kind.clone(), f.msg.clone(), "".clone()),
+            }
+            let k: str = js_str(parts.0.clone())
+            let t: str = js_str(parts.1.clone())
+            let d: str = js_str(parts.2.clone())
+            b.raw_trusted("<span class='hidden' x-init=\"pushToast({kind:${k},title:${t},description:${d}})\"></span>")
         }
         .None => {}
     }
+}
+
+/// Toast stack (Alpine `toasts` from the fondasiShell component),
+/// seeded from the server flash. Rendered inside the shell wrapper
+/// in every shell so forms on guest/auth pages toast too.
+fn toast_stack(mut b: html.Buffer, flash: Option<Flash>) {
+    b.raw_trusted("<div class='pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2' aria-label='Notifications'>")
+    flash_toast_init(mut b, flash)
+    b.raw_trusted("<template x-for=\"toast in toasts\" :key=\"toast.id\">")
+    b.raw_trusted("<div x-bind:role=\"toast.kind === 'error' ? 'alert' : 'status'\" class='beui-toast-in pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-2xl bg-card p-3 text-card-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] ring-1 ring-border' @mouseenter=\"pauseToast(toast.id)\" @mouseleave=\"resumeToast(toast.id)\" @focusin=\"pauseToast(toast.id)\" @focusout=\"resumeToast(toast.id)\">")
+    b.raw_trusted("<span class='mt-0.5 relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06]' x-bind:class=\"{ 'text-success': toast.kind === 'success', 'text-destructive': toast.kind === 'error', 'text-primary': toast.kind === 'info' || toast.kind === 'loading' }\" aria-hidden='true'>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'success'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 6 9 17l-5-5'/></svg></span>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'error'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M18 6 6 18M6 6l12 12'/></svg></span>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'loading'\"><svg class='h-4 w-4 animate-spin' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9' opacity='0.25'/><path d='M21 12a9 9 0 0 0-9-9'/></svg></span>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'info'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/></svg></span>")
+    b.raw_trusted("<span x-show=\"!['success', 'error', 'info', 'loading'].includes(toast.kind)\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'/><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/></svg></span>")
+    b.raw_trusted("</span>")
+    b.raw_trusted("<div class='min-w-0 flex-1'><p class='text-sm font-medium leading-5' x-text=\"toast.title\"></p><p class='mt-0.5 text-xs leading-4 text-muted-foreground' x-show=\"toast.description\" x-text=\"toast.description\"></p></div>")
+    b.raw_trusted("<button type='button' class='grid min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-full text-lg leading-none text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground' @click=\"dismissToast(toast.id)\" aria-label='Dismiss toast'>×</button>")
+    b.raw_trusted("</div></template></div>")
 }
 
 fn skip_link(mut b: html.Buffer) {
@@ -138,10 +197,11 @@ fn skip_link(mut b: html.Buffer) {
 /// Guest shell: marketing header (wide), used by the landing page and
 /// error pages. `wide` picks the max-w-6xl landing container + footer
 /// (fondasi-rust's is_guest_home branch).
-pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>, wide: bool, body: html.Html) -> html.Html {
+pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<Flash>, wide: bool, body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(title, csrf)
     b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
+    b.raw_trusted("<div x-data=\"fondasiShell\">")
     b.raw_trusted("<header class='relative z-40'><div class='relative mx-auto flex min-h-20 w-full max-w-6xl items-center px-4 sm:px-6'>")
     brand_lockup(mut b)
     b.raw_trusted("<nav class='absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 md:flex' aria-label='Primary'><a class='text-base text-muted-foreground transition-colors hover:text-foreground' href='/todos'>todos</a><a class='text-base text-muted-foreground transition-colors hover:text-foreground' href='/#features'>features</a></nav>")
@@ -163,7 +223,6 @@ pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>
     } else {
         b.raw_trusted("<main id='main' class='mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8'>")
     }
-    flash_banner(mut b, flash)
     b.html(body)
     b.raw_trusted("</main>")
     if wide {
@@ -173,6 +232,8 @@ pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>
         b.raw_trusted("<p class='text-sm text-muted-foreground'>Blood · SQLite · html.Buffer · argon2id</p>")
         b.raw_trusted("</div></footer>")
     }
+    toast_stack(mut b, flash)
+    b.raw_trusted("</div>")
     b.raw_trusted("</body></html>")
     b.finish()
 }
@@ -258,7 +319,7 @@ fn sidebar_content(mut b: html.Buffer, user_email: str, csrf: str, active: str) 
 /// Authed shell: fixed sidebar on desktop, drawer + sticky topbar on
 /// mobile (fondasi-rust's _sidebar/_drawer/_authed_header + toast
 /// stack; account dropdown + sidebar collapse included).
-pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Option<str>, body: html.Html) -> html.Html {
+pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Option<Flash>, body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(title, csrf)
     b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
@@ -309,22 +370,9 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
     theme_toggle(mut b)
     b.raw_trusted("</div></header>")
     b.raw_trusted("<main id='main' class='mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8'>")
-    flash_banner(mut b, flash)
     b.html(body)
     b.raw_trusted("</main></div>")
-    b.raw_trusted("<div class='pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2' aria-label='Notifications'>")
-    b.raw_trusted("<template x-for=\"toast in toasts\" :key=\"toast.id\">")
-    b.raw_trusted("<div x-bind:role=\"toast.kind === 'error' ? 'alert' : 'status'\" class='beui-toast-in pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-2xl bg-card p-3 text-card-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] ring-1 ring-border' @mouseenter=\"pauseToast(toast.id)\" @mouseleave=\"resumeToast(toast.id)\" @focusin=\"pauseToast(toast.id)\" @focusout=\"resumeToast(toast.id)\">")
-    b.raw_trusted("<span class='mt-0.5 relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06]' x-bind:class=\"{ 'text-success': toast.kind === 'success', 'text-destructive': toast.kind === 'error', 'text-primary': toast.kind === 'info' || toast.kind === 'loading' }\" aria-hidden='true'>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'success'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 6 9 17l-5-5'/></svg></span>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'error'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M18 6 6 18M6 6l12 12'/></svg></span>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'loading'\"><svg class='h-4 w-4 animate-spin' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9' opacity='0.25'/><path d='M21 12a9 9 0 0 0-9-9'/></svg></span>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'info'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/></svg></span>")
-    b.raw_trusted("<span x-show=\"!['success', 'error', 'info', 'loading'].includes(toast.kind)\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'/><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/></svg></span>")
-    b.raw_trusted("</span>")
-    b.raw_trusted("<div class='min-w-0 flex-1'><p class='text-sm font-medium leading-5' x-text=\"toast.title\"></p><p class='mt-0.5 text-xs leading-4 text-muted-foreground' x-show=\"toast.description\" x-text=\"toast.description\"></p></div>")
-    b.raw_trusted("<button type='button' class='grid min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-full text-lg leading-none text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground' @click=\"dismissToast(toast.id)\" aria-label='Dismiss toast'>×</button>")
-    b.raw_trusted("</div></template></div>")
+    toast_stack(mut b, flash)
     b.raw_trusted("</div>")
     b.raw_trusted("</body></html>")
     b.finish()
@@ -333,20 +381,22 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
 /// Auth shell: no header, theme toggle in the corner, centered card.
 /// `card_body` is the card's inner content (brand row, title, form);
 /// `below_body` renders under the card (the switch-account link).
-pub fn auth_layout(head_title: str, csrf: str, flash: Option<str>, card_body: html.Html, below_body: html.Html) -> html.Html {
+pub fn auth_layout(head_title: str, csrf: str, flash: Option<Flash>, card_body: html.Html, below_body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(head_title, csrf)
     b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
+    b.raw_trusted("<div x-data=\"fondasiShell\">")
     b.raw_trusted("<div class='absolute inset-x-0 top-0 flex justify-end p-4 sm:p-6'>")
     theme_toggle(mut b)
     b.raw_trusted("</div>")
     b.raw_trusted("<main id='main' class='flex min-h-screen items-center justify-center p-6'><div class='w-full max-w-[420px]'>")
-    flash_banner(mut b, flash)
     b.raw_trusted("<div class='rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-xl sm:p-8'>")
     b.html(card_body)
     b.raw_trusted("</div>")
     b.html(below_body)
     b.raw_trusted("</div></main>")
+    toast_stack(mut b, flash)
+    b.raw_trusted("</div>")
     b.raw_trusted("</body></html>")
     b.finish()
 }

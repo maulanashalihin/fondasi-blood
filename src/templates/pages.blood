@@ -60,7 +60,7 @@ fn text_field(mut b: html.Buffer, label: str, input_type: str, name: str, value:
     b.close("label")
 }
 
-fn auth_page(heading: str, description: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<str>, top_error: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str, switch_text: str, other_link: str, other_text: str) -> html.Html {
+fn auth_page(heading: str, description: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<Flash>, top_error: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str, switch_text: str, other_link: str, other_text: str) -> html.Html {
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<div class='mb-6 flex justify-center'>")
     brand_lockup(mut b)
@@ -96,7 +96,7 @@ fn auth_page(heading: str, description: str, action: str, submit: str, autocompl
     auth_layout(heading, csrf, flash, card, below.finish())
 }
 
-pub fn login_page(csrf: str, flash: Option<str>, top_error: Option<str>, email: str) -> html.Html {
+pub fn login_page(csrf: str, flash: Option<Flash>, top_error: Option<str>, email: str) -> html.Html {
     auth_page(
         "welcome back",
         "sign in to continue to your workspace.",
@@ -115,7 +115,7 @@ pub fn login_page(csrf: str, flash: Option<str>, top_error: Option<str>, email: 
     )
 }
 
-pub fn register_page(csrf: str, flash: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str) -> html.Html {
+pub fn register_page(csrf: str, flash: Option<Flash>, email_err: Option<str>, password_err: Option<str>, email: str) -> html.Html {
     auth_page(
         "create account",
         "sign up to start capturing todos.",
@@ -153,7 +153,7 @@ fn quick_card(mut b: html.Buffer, href: str, icon: str, title: str, desc: str) {
 /// Guest landing page: hero + app mock window + feature cards
 /// (fondasi-rust home.html guest branch, minus the notes/profile
 /// cards this starter does not have yet).
-pub fn home_page(csrf: str, flash: Option<str>) -> html.Html {
+pub fn home_page(csrf: str, flash: Option<Flash>) -> html.Html {
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<section class='relative mt-10 text-center sm:mt-16'>")
     b.raw_trusted("<a href='/register' class='inline-flex items-center gap-2 rounded-full border border-border bg-card py-1.5 pr-1.5 pl-4 text-sm transition-colors hover:border-strong focus-visible:outline-2 focus-visible:outline-foreground'><span class='font-semibold text-foreground'>fondasi for Blood</span><span class='hidden text-muted-foreground min-[480px]:inline'>blood · SQLite · html.Buffer · argon2id</span><span class='inline-flex h-6 w-6 items-center justify-center rounded-full bg-foreground/[0.06] text-muted-foreground' aria-hidden='true'>")
@@ -228,7 +228,7 @@ pub fn home_page(csrf: str, flash: Option<str>) -> html.Html {
 
 /// Signed-in home (fondasi-rust home.html authed branch): greeting,
 /// real todo counts as stat cards, and a todos quick card.
-pub fn authed_home_page(user_email: str, csrf: str, flash: Option<str>, total: u64, open_count: u64) -> html.Html {
+pub fn authed_home_page(user_email: str, csrf: str, flash: Option<Flash>, total: u64, open_count: u64) -> html.Html {
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<section class='mt-2 sm:mt-4'>")
     b.raw_trusted("<div class='flex flex-wrap items-start justify-between gap-3'><div class='min-w-0'>")
@@ -355,7 +355,7 @@ pub fn todo_list_fragment(todos: Vec<Todo>, csrf: str, error: Option<str>) -> ht
     b.finish()
 }
 
-pub fn todos_page(user_email: str, csrf: str, flash: Option<str>, error: Option<str>, todos: Vec<Todo>, page: u64, total_pages: u64, open_count: u64) -> html.Html {
+pub fn todos_page(user_email: str, csrf: str, flash: Option<Flash>, error: Option<str>, todos: Vec<Todo>, page: u64, total_pages: u64, open_count: u64) -> html.Html {
     let frag: html.Html = todo_list_fragment(todos, csrf, .None)
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<section class='mt-2 sm:mt-4'>")
@@ -422,7 +422,7 @@ pub fn todos_page(user_email: str, csrf: str, flash: Option<str>, error: Option<
     app_layout("todos", user_email, "todos", csrf, flash, b.finish())
 }
 
-pub fn error_page(code: str, detail: str, user_email: Option<str>, csrf: str, flash: Option<str>) -> html.Html {
+pub fn error_page(code: str, detail: str, user_email: Option<str>, csrf: str, flash: Option<Flash>) -> html.Html {
     let b: html.Buffer = html.Buffer.new()
     b.raw_trusted("<div class='mx-auto mt-8 w-full max-w-sm text-center sm:mt-14'>")
     b.open("p", [("class", "mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-border bg-card text-xl font-bold text-muted-foreground tabular-nums"), ("aria-hidden", "true")])

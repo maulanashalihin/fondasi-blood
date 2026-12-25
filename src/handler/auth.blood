@@ -42,8 +42,7 @@ pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.R
         .Some(id) => {
             match start_session(wsink, id) {
                 .Some(token) => {
-                    let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                    with_flash(cfg, resp, "Welcome back.")
+                    with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
                 }
                 .None => server_error(),
             }
@@ -81,7 +80,7 @@ pub fn register_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: htt
                         .Some(user) => match start_session(wsink, user.id) {
                             .Some(token) => {
                                 let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                                with_flash(cfg, resp, "Account created.")
+                                with_flash(cfg, resp, "success", "Welcome, you are registered!")
                             }
                             .None => server_error(),
                         },
@@ -106,5 +105,5 @@ pub fn logout_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.
         .None => {}
     }
     let resp: http.Response = with_cookie(redirect303("/"), clear_cookie_header(cfg, SESSION_COOKIE))
-    with_flash(cfg, resp, "Logged out.")
+    with_flash(cfg, resp, "info", "Logged out.")
 }

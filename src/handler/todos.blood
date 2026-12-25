@@ -39,7 +39,7 @@ fn first_page_todos(path: str, user_id: i64) -> Vec<Todo> needs { Shim } fails {
 
 pub fn todos_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     match current_user(cfg.db_path, req)? {
-        .None => with_flash(cfg, redirect303("/login"), "Log in to see your todos."),
+        .None => redirect303("/login?next=/todos"),
         .Some(user) => {
             let (csrf, set_cookie) = ensure_csrf(req)
             let page: u64 = page_of(req)
@@ -80,7 +80,7 @@ pub fn todo_create(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
                 let frag: html.Html = todo_list_fragment(todos, csrf, .None)
                 with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
             } else {
-                with_flash(cfg, redirect303("/todos"), "Todo added.")
+                redirect303("/todos")
             }
         }
     }

@@ -1,14 +1,21 @@
-/// Read-once flash messages riding a short-lived cookie: set on the
-/// redirect, read and cleared by the next page render. Spaces are
-/// %20 so the value is always a legal cookie value.
+/// Read-once flash messages riding a short-lived cookie, in
+/// fondasi-rust's `kind|msg` format (kind ∈ success|error|info|…):
+/// set on the redirect, read and cleared by the next page render,
+/// and surfaced client-side as a toast (see the toast-init span in
+/// templates/layout.blood). The separator and cookie-hostile bytes
+/// in the message are %-escaped so the value is always a legal
+/// cookie value.
 namespace fondasi_blood
 
 pub const FLASH_COOKIE: str = "fondasi_flash"
 
-/// Flash messages ride a short-lived cookie: set on the redirect, read
-/// and cleared by the next page render. Spaces are %20 so the value is
-/// always a legal cookie value.
-fn flash_encode(msg: str) -> str {
+@derive(Eq, Show)
+pub struct Flash {
+    kind: str,
+    msg: str,
+}
+
+fn flash_escape(msg: str) -> str {
     let mb: [u8] = msg
     let out: str = ""
     let i: u64 = 0u64
@@ -18,6 +25,14 @@ fn flash_encode(msg: str) -> str {
             out.push("%25")
         } else if c == 32u8 {
             out.push("%20")
+        } else if c == 124u8 {
+            out.push("%7C")
+        } else if c == 59u8 {
+            out.push("%3B")
+        } else if c == 34u8 {
+            out.push("%22")
+        } else if c == 44u8 {
+            out.push("%2C")
         } else {
             out.push(msg[i..i + 1u64].clone())
         }
@@ -26,45 +41,52 @@ fn flash_encode(msg: str) -> str {
     out
 }
 
+fn hex_val(c: u8) -> u64 {
+    if c >= 48u8 && c <= 57u8 {
+        (c - 48u8).to_u64()
+    } else if c >= 65u8 && c <= 70u8 {
+        (c - 55u8).to_u64()
+    } else if c >= 97u8 && c <= 102u8 {
+        (c - 87u8).to_u64()
+    } else {
+        16u64
+    }
+}
 
-fn flash_decode(value: str) -> str {
+fn flash_unescape(value: str) -> str {
     let vb: [u8] = value
-    let out: str = ""
+    let bytes: Vec<u8> = Vec.new()
     let i: u64 = 0u64
     while i < vb.len() {
-        let hex: str = if vb[i] == 37u8 && i + 2u64 < vb.len() {
-            value[i + 1u64..i + 3u64].clone()
-        } else {
-            ""
+        if vb[i] == 37u8 && i + 2u64 < vb.len() {
+            let hi: u64 = hex_val(vb[i + 1u64])
+            let lo: u64 = hex_val(vb[i + 2u64])
+            if hi < 16u64 && lo < 16u64 {
+                bytes.push((hi * 16u64 + lo).to_u8())
+                i = i + 3u64
+                continue
+            }
         }
-        if hex == "20" {
-            out.push(" ")
-            i = i + 3u64
-        } else if hex == "25" {
-            out.push("%")
-            i = i + 3u64
-        } else {
-            out.push(value[i..i + 1u64].clone())
-            i = i + 1u64
-        }
+        bytes.push(vb[i])
+        i = i + 1u64
     }
-    out
+    try { std.bytes.to_str(bytes.view_of())? } catch { _ => "" }
 }
 
-
-pub fn read_flash(req: http.Request) -> Option<str> {
+pub fn read_flash(req: http.Request) -> Option<Flash> {
     let .Some(header) = req.header("Cookie") else { return .None }
-    match http.Cookie.get(header, FLASH_COOKIE) {
-        .Some(v) => if v.len() == 0u64 { .None } else { .Some(flash_decode(v)) },
-        .None => .None,
-    }
+    let .Some(v) = http.Cookie.get(header, FLASH_COOKIE) else { return .None }
+    if v.len() == 0u64 { return .None }
+    let .Some(at) = index_of_str(v.clone(), "|") else { return .None }
+    .Some(Flash {
+        kind: v[0..at].clone(),
+        msg: flash_unescape(v[at + 1u64..v.len()].clone()),
+    })
 }
 
-
-pub fn with_flash(cfg: Config, move resp: http.Response, msg: str) -> http.Response {
-    with_cookie(move resp, cookie_header(cfg, FLASH_COOKIE, flash_encode(msg), 60u64))
+pub fn with_flash(cfg: Config, move resp: http.Response, kind: str, msg: str) -> http.Response {
+    with_cookie(move resp, cookie_header(cfg, FLASH_COOKIE, "${kind}|${flash_escape(msg)}", 60u64))
 }
-
 
 pub fn clear_flash(cfg: Config, move resp: http.Response) -> http.Response {
     with_cookie(move resp, clear_cookie_header(cfg, FLASH_COOKIE))

@@ -145,7 +145,7 @@ test "register → todos CRUD → logout over HTTP" {
                 // Logged-out /todos bounces to /login.
                 let anon: http.Response = http.call(http.Method.Get, "/todos")
                 assert anon.status == 303u16
-                assert header_or(anon, "Location") == "/login"
+                assert header_or(anon, "Location") == "/login?next=/todos"
 
                 // Register: 303 to /todos with a session cookie.
                 let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=hunter2hunter2")
