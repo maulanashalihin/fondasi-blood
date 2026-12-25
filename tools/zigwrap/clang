@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""zig cc wrapper for Blood cross-builds to linux-x64 (macOS -> Linux).
+
+Blood's build invokes `clang` with GNU-style args zig cc rejects.
+This shim (put its directory first on PATH) forwards to
+`zig cc -target x86_64-linux-gnu`, dropping/rewriting what zig
+cannot parse:
+  - `--target[=...]`   (the hardcoded -target replaces it)
+  - a bare `--` separator
+  - `--push-state` / `--pop-state` (also inside -Wl, lists)
+  - `-z nopack-relative-relocs` (also inside -Wl, lists)
+  - `-march=x86` / `-mcpu=x86[_64]` -> `x86-64`
+Used with BLOOD_CPU=generic, which sidesteps Blood 0.0.22's lowerer
+rejecting every x86_64 target with "unknown CPU: 'x86'".
+"""
+import subprocess, sys
+raw = sys.argv[1:]
+args = []
+i = 0
+while i < len(raw):
+    a = raw[i]
+    i += 1
+    if a == "--target":
+        i += 1
+        continue
+    if a.startswith("--target=") or a == "--":
+        continue
+    if a in ("--push-state", "--pop-state"):
+        continue
+    if a == "-z" and i < len(raw) and raw[i].startswith("nopack"):
+        i += 1
+        continue
+    if a.startswith("-z") and "nopack" in a:
+        continue
+    if a.startswith("-Wl,"):
+        comps = a[4:].split(",")
+        kept = []
+        j = 0
+        while j < len(comps):
+            c = comps[j]
+            if c in ("--push-state", "--pop-state"):
+                j += 1
+                continue
+            if c == "-z" and j + 1 < len(comps) and comps[j + 1].startswith("nopack"):
+                j += 2
+                continue
+            if c.startswith("nopack"):
+                j += 1
+                continue
+            kept.append(c)
+            j += 1
+        if kept:
+            args.append("-Wl," + ",".join(kept))
+        continue
+    for pfx in ("-march=", "-mcpu="):
+        if a.startswith(pfx) and a[len(pfx):] in ("x86", "x86_64"):
+            a = pfx + "x86-64"
+            break
+    args.append(a)
+sys.exit(subprocess.call(["zig", "cc", "-target", "x86_64-linux-gnu"] + args))

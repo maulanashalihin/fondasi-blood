@@ -402,6 +402,7 @@ docs/logo.svg         README logo (same artwork as the favicon, Blood-red slab)
 justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
 prompts/            deploy-systemd.md, update-systemd.md
+tools/zigwrap/      clang→zig-cc shim for local Linux cross-compile (see prompts/)
 .github/workflows/  ci.yml (blood check + blood test)
 ```
 

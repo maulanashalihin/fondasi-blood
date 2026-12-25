@@ -14,13 +14,29 @@ Placeholders:
 
 ## Steps
 
-1. **Build at home** (same OS/arch as the server):
+1. **Build at home** — cross-compile for Linux with zig, the same
+   strategy as fondasi-rust's prompts (macOS/Windows laptop → Linux
+   VPS binary; nothing is built on the server):
+
+   Prerequisites: Blood v0.0.22+ (`fondasi setup --blood`), zig
+   (macOS: `brew install zig`; Linux: package manager or ziglang.org),
+   python3. The repo ships a `clang` shim at `tools/zigwrap/clang`
+   that forwards Blood's compiler calls to `zig cc` (it drops the
+   GNU-ld args zig rejects and maps `-march=x86` → `x86-64`);
+   `BLOOD_CPU=generic` sidesteps a Blood 0.0.22 lowerer bug that
+   rejects every x86_64 target with `unknown CPU: 'x86'`. Both
+   workarounds can be deleted once upstream fixes the lowerer.
 
    ```sh
    blood pkg fetch   # fresh clone: materialize deps first (scripts/dev.sh does this too)
-   blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood
+   BLOOD_CPU=generic PATH="$PWD/tools/zigwrap:$HOME/.blood/bin:$PATH" \
+     blood build --release --opt 3 --lto full --target linux-x64 fondasi_blood.main -o fondasi-blood
+   file fondasi-blood   # must say: ELF 64-bit LSB ... x86-64
    sha256sum fondasi-blood   # darwin: shasum -a 256 fondasi-blood
    ```
+
+   (On a Linux host you may skip the wrapper, `BLOOD_CPU`, and
+   `--target` and build natively.)
 
 2. **Prepare the server**:
 

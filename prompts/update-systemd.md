@@ -8,12 +8,17 @@ report at the first red check.
 
 ## Steps
 
-1. **Build at home**:
+1. **Build at home** — the same zig cross-compile as step 1 of
+   `deploy-systemd.md` (`BLOOD_CPU=generic`, `tools/zigwrap/clang`
+   first on PATH, `--target linux-x64`); on a Linux host build
+   natively without them:
 
    ```sh
    blood pkg fetch   # no-op once deps are materialized locally
    blood check && blood test
-   blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood
+   BLOOD_CPU=generic PATH="$PWD/tools/zigwrap:$HOME/.blood/bin:$PATH" \
+     blood build --release --opt 3 --lto full --target linux-x64 fondasi_blood.main -o fondasi-blood
+   file fondasi-blood   # must say: ELF 64-bit LSB ... x86-64
    sha256sum fondasi-blood   # darwin: shasum -a 256 fondasi-blood
    ```
 
