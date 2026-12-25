@@ -304,7 +304,7 @@ Same box (Apple M4), same protocol — full table under
 | Operability | local build + hash-verified upload, 0.27s swap measured | local build + hash-verified upload, 0.27s swap + `server.prev` live-tested | local release build + hash-verified upload via prompt, `server.prev` rollback in prompt | Tie |
 | Frontend | templ + HTMX partials, hashed manifest | askama + HTMX partials, hashed manifest | html.Buffer + `data-enhance` partials (HTMX-compatible), embedded CSS/JS, no build step | Tradeoff |
 | Performance | writes ~49k/s integrated | leads login/logout | leads healthz/home/todos/static/bench rows | Blood on DB rows, Rust on auth pages |
-| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~24s fresh-clone build / ~20s rebuild, 3.5MB | Go builds, Blood ships smallest |
+| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~22s fresh-clone build / ~19s rebuild, 3.5MB | Go builds, Blood ships smallest |
 | Maintainability | sqlc codegen; CI ~1 min | hand-written queries; CI ~9 min | hand-written shim queries; CI `check`+`test` in seconds | Tradeoff |
 
 Bottom line: operations are at parity — pick by language and
@@ -322,21 +322,21 @@ Writes are count-verified by row delta. Full methodology and caveats:
 
 | endpoint | fondasi-blood | fondasi-rust (ntex) |
 |---|---|---|
-| `GET /healthz` (DB ping, identical response) | 152k rps | 107k rps |
-| `GET /` home | 134k rps | 97k rps |
-| `GET /login` | 140k rps | 159k rps |
-| `GET /todos` authed (10 rendered) | 104k rps | 65k rps |
-| `POST /logout` | 136k rps | 145k rps |
-| `GET /static/favicon.svg` (472B both) | 226k rps | 73k rps |
-| `GET /bench/notes` (identical response) | 137k rps | 90k rps |
-| `POST /bench/notes` (identical, count-verified) | ~107k/s | ~64k/s |
+| `GET /healthz` (DB ping, identical response) | 150k rps | 102k rps |
+| `GET /` home | 133k rps | 95k rps |
+| `GET /login` | 146k rps | 158k rps |
+| `GET /todos` authed (10 rendered) | 89k rps | 66k rps |
+| `POST /logout` | 142k rps | 144k rps |
+| `GET /static/favicon.svg` (472B both) | 229k rps | 75k rps |
+| `GET /bench/notes` (identical response) | 140k rps | 95k rps |
+| `POST /bench/notes` (identical, count-verified) | ~110k/s | ~63k/s |
 
 Read deltas, not absolutes — laptop numbers move run to run. The
 `/bench/notes` rows have identical request/response semantics on both
 stacks (measured via a temporary harness copy, reverted after);
 HTML rows measure each starter's own templates. There is deliberately
 no `/bench/notes` in this app. Cold boot to first traffic measured
-58ms here vs 61ms for fondasi-rust on the same box.
+58ms here vs 63ms for fondasi-rust on the same box.
 
 > **Crypto warning.** Upstream Blood marks `std.crypto` early
 > pre-alpha and unaudited ("don't use them in production"). Password
