@@ -265,3 +265,240 @@ test "login rejects wrong password and accepts the right one" {
         }
     }
 }
+
+fn bearer_headers(token: str) -> str {
+    "Authorization: Bearer ${token}\r\n"
+}
+
+/// First `fondasi_…` run of [A-Za-z0-9_] in a page body (the settings
+/// page shows the raw key once — tests fish it out like Rust's do).
+fn extract_api_key(body: str) -> str {
+    let .Some(at) = index_of_str(body.clone(), "fondasi_") else { return "".clone() }
+    let b: [u8] = body
+    let i: u64 = at
+    let out: str = ""
+    while i < b.len() {
+        let c: u8 = b[i]
+        let ok: bool = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8
+        if !ok { break }
+        out.push(body[i..i + 1u64].clone())
+        i = i + 1u64
+    }
+    out
+}
+
+test "validate email format (fondasi-rust email_format parity)" {
+    for v: str in ["a@t.id", "e2e@t.id", "user+tag@example.com"] {
+        assert valid_email(v.clone())
+    }
+    for v: str in ["", "nope", "a@", "@t.id", "a@t", "a @t.id", "a@t .id"] {
+        assert !valid_email(v.clone())
+    }
+}
+
+test "validate register errors (register_flags_both_fields parity)" {
+    let (e1, p1) = register_errors("e2e@t.id", "password123")
+    assert e1.len() == 0u64 && p1.len() == 0u64
+    let (e2, p2) = register_errors("", "short")
+    assert e2 == "email required"
+    assert p2 == "password min 8"
+    let (e3, _) = register_errors("not-an-email", "password123")
+    assert e3 == "email invalid"
+    let (_, p4) = register_errors("e2e@t.id", "")
+    assert p4 == "password required"
+    let long_pw: str = ""
+    let k: u64 = 0u64
+    while k < 201u64 {
+        long_pw.push("x")
+        k = k + 1u64
+    }
+    let (_, p5) = register_errors("e2e@t.id", long_pw.clone())
+    assert p5 == "password too long (max 200)"
+    let (e6, _) = register_errors("ada@example.com", "password123")
+    assert e6.len() == 0u64
+}
+
+test "validate login format stays per-field (shape_errors_stay_per_field parity)" {
+    let (e1, p1) = login_format_errors("", "")
+    assert e1 == "email required" && p1 == "password required"
+    let (e2, p2) = login_format_errors("bad", "anything")
+    assert e2 == "email invalid" && p2.len() == 0u64
+}
+
+test "validate title and note errors (todos_ops/notes validation parity)" {
+    assert title_error("") == "title required"
+    let long_title: str = ""
+    let k: u64 = 0u64
+    while k < 201u64 {
+        long_title.push("y")
+        k = k + 1u64
+    }
+    assert title_error(long_title.clone()) == "title too long (max 200)"
+    assert title_error("buy milk".clone()) == ""
+    let (terr, berr) = note_errors("ok title".clone(), "".clone())
+    assert terr.len() == 0u64 && berr.len() == 0u64
+    let long_body: str = ""
+    let j: u64 = 0u64
+    while j < 5001u64 {
+        long_body.push("z")
+        j = j + 1u64
+    }
+    let (_, berr2) = note_errors("ok title".clone(), long_body.clone())
+    assert berr2 == "body too long (max 5000)"
+}
+
+test "date formatting and uptime (healthz_started_at_uptime parity)" {
+    assert fmt_date_ms(0i64) == ""
+    assert fmt_date_ms(1700000000000i64) == "2023-11-14"
+    assert fmt_date_ms(86400000i64) == "1970-01-02"
+    assert fmt_uptime(5i64) == "5s"
+    assert fmt_uptime(65i64) == "1m5s"
+    assert fmt_uptime(3661i64) == "1h1m1s"
+    assert fmt_uptime(0i64) == "0s"
+}
+
+test "json field extraction (api body parsing parity)" {
+    let body: str = "{\"title\":\"hi \\\"there\\\"\",\"done\":true,\"n\":42}"
+    assert json_str_field(body.clone(), "title") == .Some("hi \"there\"".clone())
+    assert json_bool_field(body.clone(), "done") == .Some(true)
+    assert json_str_field(body.clone(), "missing") == .None
+    assert json_bool_field("{\"done\":\"1\"}".clone(), "done") == .Some(true)
+    assert json_bool_field("{\"done\":\"false\"}".clone(), "done") == .Some(false)
+    assert json_str_field("not json".clone(), "title") == .None
+    assert json_escape("a\"b\\c\nd") == "a\\\"b\\\\c\\nd"
+}
+
+test "device code normalization and token names (device_flow parity)" {
+    assert normalize_user_code("abcd2345") == "ABCD-2345"
+    assert normalize_user_code("ABCD-2345") == "ABCD-2345"
+    assert normalize_user_code("  ab-cd 2345 x") == "ABCD-2345"
+    assert normalize_user_code("short") == "SHORT"
+    assert sanitize_token_name("  My Laptop  ") == "My Laptop"
+    assert sanitize_token_name("") == "Manual token"
+    assert sanitize_client_name("  ") == "Unnamed device"
+}
+
+
+test "register validation and taken email (register_validation_and_taken parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_register.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let bad_email: http.Response = http.call(http.Method.Post, "/register", "", "email=not-an-email&password=password123")
+                assert bad_email.status == 200u16
+                assert body_text(bad_email).contains("email invalid")
+
+                let short_pw: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=short")
+                assert short_pw.status == 200u16
+                assert body_text(short_pw).contains("password min 8")
+
+                let ok: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=password123")
+                assert ok.status == 303u16
+                assert (ok.header("Location") ?? "") == "/todos"
+
+                // Duplicate: anti-enumeration redirect, no session minted.
+                let dup: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=password123")
+                assert dup.status == 303u16
+                assert (dup.header("Location") ?? "") == "/login"
+                assert http.Cookie.get(header_or(dup, "Set-Cookie"), SESSION_COOKIE) is .None
+
+                // The flash surfaces as a toast seed on the login page.
+                let flash_val: str = match http.Cookie.get(header_or(dup, "Set-Cookie"), FLASH_COOKIE) {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert flash_val.len() > 0u64
+                let login: http.Response = http.call(http.Method.Get, "/login", "Cookie: fondasi_flash=${flash_val}")
+                assert login.status == 200u16
+                assert body_text(login).contains("Account created — please sign in.")
+                assert body_text(login).contains("pushToast({kind:'info'")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "login next redirect is safe (login_next_redirect_is_safe parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_next.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=password123")
+                assert reg.status == 303u16
+
+                let evil: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=password123&next=https%3A%2F%2Fevil.com")
+                assert evil.status == 303u16
+                assert (evil.header("Location") ?? "") == "/todos"
+
+                let proto_rel: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=password123&next=%2F%2Fevil.com")
+                assert (proto_rel.header("Location") ?? "") == "/todos"
+
+                let to_admin: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=password123&next=/admin")
+                assert (to_admin.header("Location") ?? "") == "/admin"
+
+                // Authed visitors bounce off the auth pages to the safe target.
+                let token: str = match http.Cookie.get(header_or(to_admin, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                assert token.len() == 64u64
+                let login_page: http.Response = http.call(http.Method.Get, "/login?next=/profile", cookie_headers(token.clone(), false))
+                assert login_page.status == 303u16
+                assert (login_page.header("Location") ?? "") == "/profile"
+                let register_page: http.Response = http.call(http.Method.Get, "/register", cookie_headers(token.clone(), false))
+                assert register_page.status == 303u16
+                assert (register_page.header("Location") ?? "") == "/todos"
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "remember-me extends session (remember_me_extends_session parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_remember.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=password123")
+                assert reg.status == 303u16
+                assert header_or(reg, "Set-Cookie").contains("Max-Age=2592000")
+
+                let plain: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=password123")
+                assert plain.status == 303u16
+                assert header_or(plain, "Set-Cookie").contains("Max-Age=86400")
+
+                let remembered: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=password123&remember=1")
+                assert remembered.status == 303u16
+                assert header_or(remembered, "Set-Cookie").contains("Max-Age=7776000")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

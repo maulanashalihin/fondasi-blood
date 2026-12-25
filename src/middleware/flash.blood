@@ -1,10 +1,10 @@
 /// Read-once flash messages riding a short-lived cookie, in
-/// fondasi-rust's `kind|msg` format (kind ∈ success|error|info|…):
-/// set on the redirect, read and cleared by the next page render,
-/// and surfaced client-side as a toast (see the toast-init span in
-/// templates/layout.blood). The separator and cookie-hostile bytes
-/// in the message are %-escaped so the value is always a legal
-/// cookie value.
+/// fondasi-rust's format: base64url-no-pad of `"kind|msg"` (kind ∈
+/// success|error|info|…). Set on the redirect, read and cleared by
+/// the next page render, and surfaced client-side as a toast (see
+/// the toast-init span in templates/layout.blood). Base64url keeps
+/// arbitrary message bytes (UTF-8, spaces, separators) inside the
+/// legal cookie-value alphabet.
 namespace fondasi_blood
 
 pub const FLASH_COOKIE: str = "fondasi_flash"
@@ -15,77 +15,85 @@ pub struct Flash {
     msg: str,
 }
 
-fn flash_escape(msg: str) -> str {
-    let mb: [u8] = msg
+const B64_ALPHABET: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+fn b64_encode(data: str) -> str {
+    let b: [u8] = data
     let out: str = ""
     let i: u64 = 0u64
-    while i < mb.len() {
-        let c: u8 = mb[i]
-        if c == 37u8 {
-            out.push("%25")
-        } else if c == 32u8 {
-            out.push("%20")
-        } else if c == 124u8 {
-            out.push("%7C")
-        } else if c == 59u8 {
-            out.push("%3B")
-        } else if c == 34u8 {
-            out.push("%22")
-        } else if c == 44u8 {
-            out.push("%2C")
-        } else {
-            out.push(msg[i..i + 1u64].clone())
-        }
-        i = i + 1u64
+    while i < b.len() {
+        let rem: u64 = b.len() - i
+        let b0: u64 = b[i].to_u64()
+        let b1: u64 = if rem > 1u64 { b[i + 1u64].to_u64() } else { 0u64 }
+        let b2: u64 = if rem > 2u64 { b[i + 2u64].to_u64() } else { 0u64 }
+        let n: u32 = (b0 * 65536u64 + b1 * 256u64 + b2).to_u32()
+        let c0: u64 = (n / 262144u32).to_u64()
+        let c1: u64 = ((n / 4096u32) % 64u32).to_u64()
+        let c2: u64 = ((n / 64u32) % 64u32).to_u64()
+        let c3: u64 = (n % 64u32).to_u64()
+        out.push(B64_ALPHABET[c0..c0 + 1u64].clone())
+        out.push(B64_ALPHABET[c1..c1 + 1u64].clone())
+        if rem > 1u64 { out.push(B64_ALPHABET[c2..c2 + 1u64].clone()) }
+        if rem > 2u64 { out.push(B64_ALPHABET[c3..c3 + 1u64].clone()) }
+        i = i + 3u64
     }
     out
 }
 
-fn hex_val(c: u8) -> u64 {
-    if c >= 48u8 && c <= 57u8 {
-        (c - 48u8).to_u64()
-    } else if c >= 65u8 && c <= 70u8 {
-        (c - 55u8).to_u64()
-    } else if c >= 97u8 && c <= 102u8 {
-        (c - 87u8).to_u64()
+fn b64_val(c: u8) -> i64 {
+    if c >= 65u8 && c <= 90u8 {
+        (c - 65u8).to_i64()
+    } else if c >= 97u8 && c <= 122u8 {
+        (c - 71u8).to_i64()
+    } else if c >= 48u8 && c <= 57u8 {
+        (c + 4u8).to_i64()
+    } else if c == 45u8 {
+        62i64
+    } else if c == 95u8 {
+        63i64
     } else {
-        16u64
+        -1i64
     }
 }
 
-fn flash_unescape(value: str) -> str {
-    let vb: [u8] = value
+fn b64_decode(s: str) -> Option<str> {
+    let b: [u8] = s
     let bytes: Vec<u8> = Vec.new()
+    let acc: u64 = 0u64
+    let nbits: u64 = 0u64
     let i: u64 = 0u64
-    while i < vb.len() {
-        if vb[i] == 37u8 && i + 2u64 < vb.len() {
-            let hi: u64 = hex_val(vb[i + 1u64])
-            let lo: u64 = hex_val(vb[i + 2u64])
-            if hi < 16u64 && lo < 16u64 {
-                bytes.push((hi * 16u64 + lo).to_u8())
-                i = i + 3u64
-                continue
-            }
+    while i < b.len() {
+        let v: i64 = b64_val(b[i])
+        if v < 0i64 { return .None }
+        acc = (acc << 6u64) | v.to_u64()
+        nbits = nbits + 6u64
+        if nbits >= 8u64 {
+            nbits = nbits - 8u64
+            bytes.push(((acc >> nbits) & 255u64).to_u8())
+            acc = acc & ((1u64 << nbits) - 1u64)
         }
-        bytes.push(vb[i])
         i = i + 1u64
     }
-    try { std.bytes.to_str(bytes.view_of())? } catch { _ => "" }
+    if nbits >= 6u64 { return .None }
+    let txt: str = try { std.bytes.to_str(bytes.view_of())? } catch { _ => "" }
+    if txt.len() == 0u64 && bytes.len() > 0u64 { return .None }
+    .Some(txt)
 }
 
 pub fn read_flash(req: http.Request) -> Option<Flash> {
     let .Some(header) = req.header("Cookie") else { return .None }
     let .Some(v) = http.Cookie.get(header, FLASH_COOKIE) else { return .None }
     if v.len() == 0u64 { return .None }
-    let .Some(at) = index_of_str(v.clone(), "|") else { return .None }
+    let .Some(text) = b64_decode(v.clone()) else { return .None }
+    let .Some(at) = index_of_str(text.clone(), "|") else { return .None }
     .Some(Flash {
-        kind: v[0..at].clone(),
-        msg: flash_unescape(v[at + 1u64..v.len()].clone()),
+        kind: text[0..at].clone(),
+        msg: text[at + 1u64..text.len()].clone(),
     })
 }
 
 pub fn with_flash(cfg: Config, move resp: http.Response, kind: str, msg: str) -> http.Response {
-    with_cookie(move resp, cookie_header(cfg, FLASH_COOKIE, "${kind}|${flash_escape(msg)}", 60u64))
+    with_cookie(move resp, cookie_header(cfg, FLASH_COOKIE, b64_encode("${kind}|${msg}"), 60u64))
 }
 
 pub fn clear_flash(cfg: Config, move resp: http.Response) -> http.Response {

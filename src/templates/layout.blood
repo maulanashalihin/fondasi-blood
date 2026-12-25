@@ -125,27 +125,23 @@ fn logout_form(mut b: html.Buffer, csrf: str, form_class: str, button_class: str
 /// into double-quoted HTML attributes: backslash/quote/control
 /// escapes for JS, `&quot;` for the attribute delimiter.
 fn js_str(s: str) -> str {
-    let sb: [u8] = s
     let out: str = "'"
-    let i: u64 = 0u64
-    while i < sb.len() {
-        let c: u8 = sb[i]
-        if c == 92u8 {
+    for c: u32 in s.chars() {
+        if c == 92u32 {
             out.push("\\\\")
-        } else if c == 39u8 {
+        } else if c == 39u32 {
             out.push("\\'")
-        } else if c == 34u8 {
+        } else if c == 34u32 {
             out.push("&quot;")
-        } else if c == 10u8 {
+        } else if c == 10u32 {
             out.push("\\n")
-        } else if c == 13u8 {
+        } else if c == 13u32 {
             out.push("\\r")
-        } else if c == 9u8 {
+        } else if c == 9u32 {
             out.push("\\t")
         } else {
-            out.push(s[i..i + 1u64].clone())
+            out.push_char(std.text.Char(c))
         }
-        i = i + 1u64
     }
     out.push("'")
     out

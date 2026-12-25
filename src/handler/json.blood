@@ -16,34 +16,30 @@ pub fn json_err_response(status: u16, msg: str) -> http.Response {
 }
 
 pub fn json_escape(s: str) -> str {
-    let sb: [u8] = s
     let out: str = ""
-    let i: u64 = 0u64
-    while i < sb.len() {
-        let c: u8 = sb[i]
-        if c == 34u8 {
+    for c: u32 in s.chars() {
+        if c == 34u32 {
             out.push("\\\"")
-        } else if c == 92u8 {
+        } else if c == 92u32 {
             out.push("\\\\")
-        } else if c == 10u8 {
+        } else if c == 10u32 {
             out.push("\\n")
-        } else if c == 13u8 {
+        } else if c == 13u32 {
             out.push("\\r")
-        } else if c == 9u8 {
+        } else if c == 9u32 {
             out.push("\\t")
-        } else if c == 8u8 {
+        } else if c == 8u32 {
             out.push("\\b")
-        } else if c == 12u8 {
+        } else if c == 12u32 {
             out.push("\\f")
-        } else if c < 32u8 {
+        } else if c < 32u32 {
             out.push("\\u00")
-            out.push_char(std.text.Char((48u32 + (c / 16u8).to_u32())))
-            let lo: u32 = (c % 16u8).to_u32()
+            out.push_char(std.text.Char(48u32 + c / 16u32))
+            let lo: u32 = c % 16u32
             out.push_char(std.text.Char(if lo < 10u32 { 48u32 + lo } else { 87u32 + lo }))
         } else {
-            out.push(s[i..i + 1u64].clone())
+            out.push_char(std.text.Char(c))
         }
-        i = i + 1u64
     }
     out
 }
