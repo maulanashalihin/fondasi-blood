@@ -4,6 +4,41 @@
 /// and (optionally) the database itself.
 namespace fondasi_blood
 
+/// Create the DB file's parent directory when the path has one, so a
+/// fresh checkout boots without manual mkdir (systemd prompts and
+/// dev.sh-free runs hit the same path). Bare filenames and `:memory:`
+/// need nothing. Failure is reported here; init_db will fail after it.
+fn ensure_db_parent(path: str) -> () needs { std.sys.Fs, std.sys.Stdio } {
+    let b: [u8] = path
+    let last_slash: u64 = 0u64
+    let found: bool = false
+    let i: u64 = 0u64
+    while i < b.len() {
+        if b[i] == 47u8 {
+            last_slash = i
+            found = true
+        }
+        i = i + 1u64
+    }
+    if !found || last_slash == 0u64 {
+        return
+    }
+    let parent_bytes: Vec<u8> = Vec.new()
+    let j: u64 = 0u64
+    while j < last_slash {
+        parent_bytes.push(b[j])
+        j = j + 1u64
+    }
+    let parent: str = try { std.bytes.to_str(parent_bytes.view_of())? } catch { _ => return }
+    try {
+        std.sys.Fs.make_dir_all(parent)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("error: cannot create DB directory ${parent}: ${std.text.show(err)}")
+        },
+    }
+}
+
 fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, Shim, std.sys.Stdio } {
     let limit: u64 = http.WorkerPool.max_workers()
     let w: u64 = if cfg.workers > limit { limit } else { cfg.workers }
@@ -54,6 +89,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
             .None => 1u8,
             .Some(cfg) => {
                 provide { Shim } {
+                    ensure_db_parent(cfg.db_path)
                     if init_db(cfg.db_path) {
                         provide { http.DnsLookup, std.tasks.PoolTasks } {
                             run_server(cfg)
