@@ -29,6 +29,9 @@ pub struct Config {
     /// HTML list pages (fondasi-rust parity; the Bearer /api/v1 surface
     /// is always registered). Default false.
     pub enable_json_api: bool,
+    /// Access log mode (fondasi-rust ACCESS_LOG parity): "on" (every
+    /// worker-handled request), "errors" (status >= 400 only), "off".
+    pub access_log: str,
 }
 
 pub fn Config.is_prod(cfg: Config) -> bool {
@@ -94,6 +97,11 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
         problems.push("BIND_ADDR must be 127.0.0.1 (default) or 0.0.0.0")
     }
 
+    let access_log: str = env_or("ACCESS_LOG", "on")
+    if access_log != "on" && access_log != "off" && access_log != "errors" {
+        problems.push("ACCESS_LOG must be on, off, or errors")
+    }
+
     let base_url: str = env_or("BASE_URL", "http://localhost:8082")
     if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
         problems.push("BASE_URL must start with http:// or https://")
@@ -114,6 +122,7 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
             bench_enabled: env_bool("ENABLE_BENCH", false),
             trust_proxy: env_bool("TRUST_PROXY", false),
             enable_json_api: env_bool("ENABLE_JSON_API", false),
+            access_log,
         })
     } else {
         for problem: str in problems {

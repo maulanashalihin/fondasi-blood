@@ -46,7 +46,7 @@ fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.P
         http.WorkerLimitExceeded { .. } => return 1u8,
     }
     defer pool.release()
-    let (srv, handle): (http.BoundServer, http.ServerHandle) = http.BoundServer.bind(http.ServerConfig { addr: cfg.bind_addr, port: cfg.port, max_conns: 1024u64 }) catch {
+    let (srv, handle): (http.BoundServer, http.ServerHandle) = http.BoundServer.bind(http.ServerConfig { addr: cfg.bind_addr, port: cfg.port, max_conns: 1024u64, tick_ms: Option.Some(5000u64) }) catch {
         _ => return 1u8,
     }
     defer handle.release()
@@ -56,30 +56,42 @@ fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.P
     let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_wsink)
     raw_wsink.release()
     std.sys.Stdio.eprintln("fondasi-blood listening on http://127.0.0.1:${cfg.port}")
-    let code: u8 = provide { http.SseHub.None, FondasiWorker(cfg, wsink) } {
-        scope {
-            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(cfg.db_path, wjobs) }
-            let wt = fork { pool.run() }
-            defer pool.close()
-            let ended: u8 = provide { http.WorkerLane.FromPool(pool) } {
-                provide { FondasiRoutes(cfg), http.Ticker.None, http.PipeLane.Live(pipe) } {
-                    try {
-                        srv.run()?
-                        0u8
-                    } catch {
-                        _ => 1u8,
+    // The SSE hub layer can fail to construct (IoError); handle it here
+    // so the linear server/channel values are consumed on that path too.
+    let code: u8 = try {
+        let inner: u8 = provide { http.SseHub.Memory(http.SseHubConfig { max_pending_per_conn: 0u64, max_topics: 0u64, max_topics_per_conn: 0u64 }), FondasiWorker(cfg, wsink) } {
+            scope {
+                let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(cfg.db_path, wjobs) }
+                let wt = fork { pool.run() }
+                defer pool.close()
+                let ended: u8 = provide { http.WorkerLane.FromPool(pool) } {
+                    provide { FondasiRoutes(cfg), FondasiTicker(cfg), http.PipeLane.Live(pipe) } {
+                        try {
+                            srv.run()?
+                            0u8
+                        } catch {
+                            _ => 1u8,
+                        }
                     }
                 }
+                pool.close()
+                wjobs.close()
+                std.tasks.Task.join_ok<()>(move wh)
+                wt.join_ok()
+                ended
             }
-            pool.close()
-            wjobs.close()
-            std.tasks.Task.join_ok<()>(move wh)
-            wt.join_ok()
-            ended
+        }
+        wsink.release()
+        std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        inner
+    } catch {
+        std.sys.IoError { .. } => {
+            srv.close()
+            wsink.release()
+            std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+            1u8
         }
     }
-    wsink.release()
-    std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
     code
 }
 
@@ -91,6 +103,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
                 provide { Shim } {
                     ensure_db_parent(cfg.db_path)
                     if init_db(cfg.db_path) {
+                        purge_expired(cfg.db_path.clone())
                         provide { http.DnsLookup, std.tasks.PoolTasks } {
                             run_server(cfg)
                         }

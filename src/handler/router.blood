@@ -73,8 +73,18 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         .Post => true,
         _ => false,
     }
-    let pairs: Vec<(str, str)> = if is_post { form_pairs(req) } else { Vec.new() }
-    if is_post && !csrf_ok(cfg, req, pairs) {
+    let has_body: bool = match req.method() {
+        .Post => true,
+        .Put => true,
+        _ => false,
+    }
+    let pairs: Vec<(str, str)> = if has_body { form_pairs(req) } else { Vec.new() }
+    // Machine group (Bearer API, device flow, bench): no session/CSRF,
+    // mirroring fondasi-rust's machine routes. Browser POSTs below the
+    // ranges stay CSRF-checked in prod.
+    let route_id_u: u32 = req.route_id()
+    let is_machine: bool = (route_id_u >= 27u32 && route_id_u <= 38u32) || route_id_u == 41u32 || route_id_u == 42u32
+    if is_post && !is_machine && !csrf_ok(cfg, req, pairs) {
         let (csrf, set_cookie) = ensure_csrf(req)
         return with_csrf_cookie(cfg, http.Response.html(400u16, error_page("400", "Invalid form token — reload the page and try again.", current_user(cfg.db_path, req)?, csrf, read_flash(req))), set_cookie)
     }
@@ -94,7 +104,7 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         11u32 => css_route(),
         12u32 => js_route(),
         13u32 => favicon_route(),
-        14u32 => healthz_route(cfg)?,
+        14u32 => healthz_route(cfg, mut req)?,
         15u32 => favicon_hashed_route(),
         16u32 => theme_route(),
         17u32 => profile_page_route(cfg, mut req)?,
@@ -107,11 +117,30 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         24u32 => device_page_route(cfg, mut req)?,
         25u32 => device_approve_route(cfg, wsink, mut req, pairs)?,
         26u32 => device_deny_route(cfg, wsink, mut req, pairs)?,
+        27u32 => api_todos_list_route(cfg, wsink, mut req)?,
+        28u32 => api_todo_create_route(cfg, wsink, mut req, pairs)?,
+        29u32 => api_todo_get_route(cfg, wsink, mut req)?,
+        30u32 => api_todo_update_route(cfg, wsink, mut req, pairs)?,
+        31u32 => api_todo_delete_route(cfg, wsink, mut req)?,
+        32u32 => api_notes_list_route(cfg, wsink, mut req)?,
+        33u32 => api_note_create_route(cfg, wsink, mut req, pairs)?,
+        34u32 => api_note_get_route(cfg, wsink, mut req)?,
+        35u32 => api_note_update_route(cfg, wsink, mut req, pairs)?,
+        36u32 => api_note_delete_route(cfg, wsink, mut req)?,
+        37u32 => device_start_route(cfg, wsink, mut req)?,
+        38u32 => device_token_route(cfg, wsink, mut req)?,
+        39u32 => security_txt_route(),
+        40u32 => favicon_ico_route(),
+        41u32 => bench_list_route(cfg, mut req)?,
+        42u32 => bench_create_route(cfg, wsink, mut req)?,
+        // /events streams only on the Exchange (production) lane; the
+        // App test lane has no streaming Outcome, so it 404s there.
+        43u32 => http.Response.status(404u16),
         _ => http.Response.status(404u16),
     }
 }
 
-fn finish_response(cfg: Config, mut req: http.Request, move resp: http.Response) -> http.Response {
+fn finish_response(cfg: Config, mut req: http.Request, move resp: http.Response) -> http.Response needs { std.sys.Random } {
     let is_get: bool = match req.method() {
         .Get => true,
         _ => false,
@@ -121,6 +150,25 @@ fn finish_response(cfg: Config, mut req: http.Request, move resp: http.Response)
             .Some(_) => clear_flash(cfg, resp),
             .None => resp,
         }
+    } else {
+        resp
+    }
+    // Request ID (fondasi-rust requestid middleware parity): honor an
+    // incoming X-Request-ID, otherwise mint one; always echoed back.
+    let incoming: str = match req.header("X-Request-ID") {
+        .Some(v) => v.clone(),
+        .None => "".clone(),
+    }
+    let req_id: str = if incoming.len() > 0u64 {
+        incoming
+    } else {
+        match gen_token() {
+            .Some(t) => t,
+            .None => "".clone(),
+        }
+    }
+    let resp: http.Response = if req_id.len() > 0u64 {
+        resp.with_added_header("X-Request-ID", req_id.clone())
     } else {
         resp
     }
@@ -155,11 +203,46 @@ fn register_app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(http.Method.Get, "/device", 24u32)?
     b.add(http.Method.Post, "/device/approve", 25u32)?
     b.add(http.Method.Post, "/device/deny", 26u32)?
+    b.add(http.Method.Get, "/api/v1/todos", 27u32)?
+    b.add(http.Method.Post, "/api/v1/todos", 28u32)?
+    b.add(http.Method.Get, "/api/v1/todos/{id}", 29u32)?
+    b.add(http.Method.Put, "/api/v1/todos/{id}", 30u32)?
+    b.add(http.Method.Delete, "/api/v1/todos/{id}", 31u32)?
+    b.add(http.Method.Get, "/api/v1/notes", 32u32)?
+    b.add(http.Method.Post, "/api/v1/notes", 33u32)?
+    b.add(http.Method.Get, "/api/v1/notes/{id}", 34u32)?
+    b.add(http.Method.Put, "/api/v1/notes/{id}", 35u32)?
+    b.add(http.Method.Delete, "/api/v1/notes/{id}", 36u32)?
+    b.add(http.Method.Post, "/api/v1/device/start", 37u32)?
+    b.add(http.Method.Post, "/api/v1/device/token", 38u32)?
+    b.add(http.Method.Get, "/.well-known/security.txt", 39u32)?
+    b.add(http.Method.Get, "/favicon.ico", 40u32)?
+    b.add(http.Method.Get, "/bench/notes", 41u32)?
+    b.add(http.Method.Post, "/bench/notes", 42u32)?
+    b.add(http.Method.Get, "/events", 43u32)?
+}
+
+/// Reactor ticker: publishes the SSE `health` frame to the "health"
+/// topic at most every 5s (the /events stream's heartbeat — same
+/// payload as fondasi-rust's events stream, minus queue depth while
+/// no jobs queue exists).
+layer FondasiTicker(cfg: Config): http.Ticker needs { http.SseHub, std.sys.Clock } {
+    let last_ms: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+
+    fn on_tick(now_ms: u64) -> http.TickAction {
+        let last: u64 = last_ms.load(std.sync.Ordering.Acquire)
+        if now_ms - last < 5000u64 {
+            return http.TickAction.Continue
+        }
+        last_ms.store(now_ms, std.sync.Ordering.Release)
+        let _ = http.SseHub.publish("health", http.SseFrame { event: "health", id: "", data: health_payload(cfg) })
+        http.TickAction.Continue
+    }
 }
 
 /// Production reactor side: health + static assets inline, everything
 /// else offloaded to the worker pool.
-layer FondasiRoutes(cfg: Config): http.Exchange {
+layer FondasiRoutes(cfg: Config): http.Exchange needs { http.SseHub } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add_with_plan(http.Method.Get, "/", 0u32, http.BodyPlan.Worker {})?
         b.add_with_plan(http.Method.Get, "/login", 1u32, http.BodyPlan.Worker {})?
@@ -188,9 +271,30 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
         b.add_with_plan(http.Method.Get, "/device", 24u32, http.BodyPlan.Worker {})?
         b.add_with_plan(http.Method.Post, "/device/approve", 25u32, http.BodyPlan.Worker {})?
         b.add_with_plan(http.Method.Post, "/device/deny", 26u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/api/v1/todos", 27u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/api/v1/todos", 28u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/api/v1/todos/{id}", 29u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Put, "/api/v1/todos/{id}", 30u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Delete, "/api/v1/todos/{id}", 31u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/api/v1/notes", 32u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/api/v1/notes", 33u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/api/v1/notes/{id}", 34u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Put, "/api/v1/notes/{id}", 35u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Delete, "/api/v1/notes/{id}", 36u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/api/v1/device/start", 37u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/api/v1/device/token", 38u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/.well-known/security.txt", 39u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/favicon.ico", 40u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/bench/notes", 41u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/bench/notes", 42u32, http.BodyPlan.Worker {})?
+        b.add_stream(http.Method.Get, "/events", 43u32)?
     }
 
     fn handle(meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if meta.route_id == 43u32 {
+            let _ = http.SseHub.subscribe(meta.conn_id, "health")
+            return http.Outcome.Sse { head: http.ResponseHead.sse(), flight: http.FlightId.new(meta.request_id) }
+        }
         let resp: http.Response = match meta.route_id {
             10u32 => health_route(),
             11u32 => css_route(),
@@ -198,6 +302,8 @@ layer FondasiRoutes(cfg: Config): http.Exchange {
             13u32 => favicon_route(),
             15u32 => favicon_hashed_route(),
             16u32 => theme_route(),
+            39u32 => security_txt_route(),
+            40u32 => favicon_ico_route(),
             _ => http.Response.status(meta.match_status),
         }
         http.Outcome.Reply(apply_security_headers(cfg, resp))
@@ -210,9 +316,11 @@ layer FondasiWorker(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.WorkerHan
     let auth_count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        if (meta.route_id == 2u32 || meta.route_id == 4u32) && auth_rate_limited(auth_window, auth_count) {
+        if (meta.route_id == 2u32 || meta.route_id == 4u32 || meta.route_id == 37u32 || meta.route_id == 38u32) && auth_rate_limited(auth_window, auth_count) {
             return http.Outcome.Reply(apply_security_headers(cfg, rate_limited_body()))
         }
+        let log_method: str = http.method_name(req.method())
+        let log_path: str = try { std.bytes.to_str(req.path())? } catch { _ => "" }
         let resp: http.Response = try {
             dispatch_worker(cfg, wsink, mut req)?
         } catch {
@@ -221,7 +329,11 @@ layer FondasiWorker(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.WorkerHan
                 server_error()
             },
         }
-        http.Outcome.Reply(finish_response(cfg, mut req, resp))
+        let resp: http.Response = finish_response(cfg, mut req, resp)
+        if cfg.access_log == "on" || (cfg.access_log == "errors" && resp.status >= 400u16) {
+            std.sys.Stdio.eprintln("${log_method} ${log_path} ${resp.status}")
+        }
+        http.Outcome.Reply(resp)
     }
 }
 
@@ -242,7 +354,7 @@ layer FondasiAppTest(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.App need
             return apply_security_headers(cfg, res)
         }
         let route: u32 = req.route_id()
-        if (route == 2u32 || route == 4u32) && auth_rate_limited(auth_window, auth_count) {
+        if (route == 2u32 || route == 4u32 || route == 37u32 || route == 38u32) && auth_rate_limited(auth_window, auth_count) {
             return apply_security_headers(cfg, rate_limited_body())
         }
         let resp: http.Response = try {

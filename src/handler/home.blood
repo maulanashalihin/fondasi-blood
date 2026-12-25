@@ -30,17 +30,61 @@ pub fn health_route() -> http.Response {
     http.Response.text(200u16, "ok\n")
 }
 
+/// Truncated-second uptime like Go/Rust (`1m2s`, never sub-second noise).
+pub fn fmt_uptime(secs: i64) -> str {
+    let s: i64 = if secs > 0i64 { secs } else { 0i64 }
+    if s < 60i64 {
+        "${s}s"
+    } else if s < 3600i64 {
+        "${s / 60i64}m${s % 60i64}s"
+    } else {
+        "${s / 3600i64}h${(s % 3600i64) / 60i64}m${s % 60i64}s"
+    }
+}
+
+/// Payload for one SSE `health` event and the JSON health body field:
+/// uptime only (no jobs queue exists yet — mail is deferred).
+pub fn health_uptime(cfg: Config) -> str needs { std.sys.Clock } {
+    fmt_uptime((now_ms() - cfg.started_at_ms) / 1000i64)
+}
+
+/// One SSE `health` frame payload (also the JSON health body field).
+pub fn health_payload(cfg: Config) -> str needs { std.sys.Clock } {
+    "{\"uptime\":\"${health_uptime(cfg)}\"}"
+}
+
 /// DB-ping health (fondasi-rust `/healthz` parity): 200 "ok" when a
 /// `SELECT 1` round-trips on a worker's Shim connection, 503
-/// "unhealthy" otherwise. Runs on the worker pool (BodyPlan.Worker),
-/// unlike the static `/health` answered inline by the reactor.
-pub fn healthz_route(cfg: Config) -> http.Response needs { Shim } fails { DbError } {
+/// "unhealthy" otherwise. `?format=json` (or Accept: application/json)
+/// switches to the JSON envelope {status, env, uptime} — plain mode
+/// stays byte-identical text. Runs on the worker pool
+/// (BodyPlan.Worker), unlike the static `/health` inline on the reactor.
+pub fn healthz_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock } fails { DbError } {
     let out: Vec<i64> = [0i64]
-    if Shim.query_int(cfg.db_path, "SELECT 1", mut out) == 0 {
+    let ping_ok: bool = Shim.query_int(cfg.db_path, "SELECT 1", mut out) == 0
+    if wants_json(req) {
+        if ping_ok {
+            return json_response(200u16, "{\"status\":\"ok\",\"env\":\"${json_escape(cfg.env.clone())}\",\"uptime\":\"${health_uptime(cfg)}\"}")
+        }
+        return json_response(503u16, "{\"status\":\"unhealthy\",\"error\":\"db ping failed\"}")
+    }
+    if ping_ok {
         http.Response.text(200u16, "ok")
     } else {
         http.Response.text(503u16, "unhealthy")
     }
+}
+
+/// `/.well-known/security.txt` (fondasi-rust parity): static bytes,
+/// safe for shared caches.
+pub fn security_txt_route() -> http.Response {
+    http.Response.text(200u16, "Contact: https://github.com/maulanashalihin/fondasi-blood/security/advisories/new\nExpires: 2030-01-01T00:00:00Z\nPreferred-Languages: en\n").with_content_type("text/plain; charset=utf-8").with_added_header("Cache-Control", "public, max-age=3600")
+}
+
+/// `/favicon.ico`: browsers request this unprompted on every fresh
+/// visit — serve the (svg) favicon bytes instead of a 404 page.
+pub fn favicon_ico_route() -> http.Response {
+    http.Response.text(200u16, FAVICON_SVG.clone()).with_content_type("image/svg+xml").with_added_header("Cache-Control", "public, max-age=31536000, immutable")
 }
 
 /// Fingerprinted asset routes (paths registered from `asset_path`)

@@ -1,0 +1,362 @@
+/// REST API v1 (Bearer-only, no session/CSRF — machine group):
+/// named personal tokens (`fondasi_…`, see db/tokens.blood), owner-
+/// scoped CRUD for todos and notes with fondasi-rust's exact shapes:
+/// `{"success":true,…}` / `{"success":false,"error":"…"}` (422 for
+/// validation). Bodies may be JSON or urlencoded forms; multipart is
+/// not supported by Blood's form parser (documented gap vs Rust).
+namespace fondasi_blood
+
+const API_LIST_CAP: i64 = 100i64
+const API_MAX_BODY: u64 = 3145728u64
+
+fn api_user(cfg: Config, wsink: std.sync.Sink<WriteJob>, req: http.Request) -> Result<i64, http.Response> needs { Shim, std.sys.Clock } fails { DbError } {
+    let auth: str = match req.header("Authorization") {
+        .Some(v) => trim_str(v.clone()),
+        .None => "".clone(),
+    }
+    if !auth.starts_with("Bearer ") {
+        return .Err(json_err_response(401u16, "authentication required"))
+    }
+    let raw: str = trim_str(auth[7u64..auth.len()].clone())
+    if raw.len() == 0u64 || !raw.starts_with("fondasi_") {
+        return .Err(json_err_response(401u16, "authentication required"))
+    }
+    let hash: str = hash_token(raw.clone())
+    let tok: Option<ApiToken> = find_token_by_hash(cfg.db_path, hash)?
+    match tok {
+        .None => .Err(json_err_response(401u16, "authentication required")),
+        .Some(t) => {
+            // Refresh last-used at most hourly — the hot path stays read-only.
+            let now: i64 = now_ms()
+            if now - t.last_used_at > 3600000i64 {
+                let _ = touch_api_token_via(wsink, t.id, now)
+            }
+            .Ok(t.user_id)
+        }
+    }
+}
+
+/// Unified field map for create/update bodies: JSON (known keys
+/// title/body/done) or urlencoded pairs (already parsed by dispatch
+/// for POST; PUT parses here from the raw body).
+fn api_fields(req: http.Request, pairs: Vec<(str, str)>) -> Result<Vec<(str, str)>, http.Response> {
+    let raw: [u8] = req.body_bytes()
+    if raw.len() > API_MAX_BODY {
+        return .Err(json_err_response(413u16, "request body too large"))
+    }
+    let ct: str = match req.header("Content-Type") {
+        .Some(v) => v.clone(),
+        .None => "".clone(),
+    }
+    if ct.contains("application/json") {
+        let body: str = body_text_of(req)
+        let trimmed: str = trim_str(body.clone())
+        if trimmed.len() == 0u64 {
+            return .Ok(Vec.new())
+        }
+        if !trimmed.starts_with("{") {
+            return .Err(json_err_response(400u16, "invalid JSON body"))
+        }
+        let fields: Vec<(str, str)> = Vec.new()
+        match json_str_field(body.clone(), "title") {
+            .Some(v) => fields.push(("title".clone(), v.clone())),
+            .None => {}
+        }
+        match json_str_field(body.clone(), "body") {
+            .Some(v) => fields.push(("body".clone(), v.clone())),
+            .None => {}
+        }
+        match json_bool_field(body.clone(), "done") {
+            .Some(b) => fields.push(("done".clone(), if b { "true".clone() } else { "false".clone() })),
+            .None => {}
+        }
+        return .Ok(fields)
+    }
+    // PUT/DELETE dispatches pass no pairs (only POST does); parse here.
+    match req.method() {
+        http.Method.Post => .Ok(pairs.clone()),
+        _ => .Ok(form_pairs(req)),
+    }
+}
+
+fn fields_contain(pairs: [(str, str)], key: str) -> bool {
+    for pair: (str, str) in pairs {
+        if pair.0 == key { return true }
+    }
+    false
+}
+
+fn done_of(pairs: [(str, str)]) -> Option<bool> {
+    let v: str = form_field(pairs, "done")
+    if v == "true" || v == "1" {
+        .Some(true)
+    } else if v == "false" || v == "0" {
+        .Some(false)
+    } else {
+        .None
+    }
+}
+
+fn first_err_of(title_err: str, body_err: str) -> str {
+    if title_err.len() > 0u64 {
+        title_err.clone()
+    } else if body_err.len() > 0u64 {
+        body_err.clone()
+    } else {
+        "invalid input".clone()
+    }
+}
+
+pub fn todo_json(t: Todo) -> str {
+    "{\"id\":${t.id},\"title\":\"${json_escape(t.title.clone())}\",\"done\":${if t.done == 1i64 { "true" } else { "false" }}}"
+}
+
+pub fn note_json(n: Note) -> str {
+    "{\"id\":${n.id},\"title\":\"${json_escape(n.title.clone())}\",\"body\":\"${json_escape(n.body.clone())}\"}"
+}
+
+pub fn api_todos_list_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            let rows: Vec<Todo> = list_todos_page(cfg.db_path, uid, API_LIST_CAP, 0i64)?
+            let n: u64 = rows.len()
+            let items: str = ""
+            for t: Todo in rows {
+                if items.len() > 0u64 { items.push(",") }
+                items.push(todo_json(t.clone()))
+            }
+            json_response(200u16, "{\"success\":true,\"todos\":[${items}],\"count\":${n}}")
+        }
+    }
+}
+
+pub fn api_todo_create_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            match api_fields(req, pairs) {
+                .Err(r) => r,
+                .Ok(fields) => {
+                    let title: str = form_field(fields, "title")
+                    let terr: str = title_error(title.clone())
+                    if terr.len() > 0u64 {
+                        return json_err_response(422u16, terr)
+                    }
+                    match create_todo_via(wsink, title.clone(), uid, now_ms()) {
+                        .None => json_err_response(500u16, "todo create failed"),
+                        .Some(made) => {
+                            match done_of(fields) {
+                                .Some(d) => {
+                                    let _ = set_todo_done_via(wsink, made.id, uid, if d { 1i64 } else { 0i64 })
+                                }
+                                .None => {}
+                            }
+                            match find_todo(cfg.db_path, made.id, uid)? {
+                                .Some(row) => json_response(201u16, "{\"success\":true,\"todo\":${todo_json(row)}}"),
+                                .None => json_err_response(500u16, "todo create failed"),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn api_todo_get_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            let found: Option<Todo> = match parse_param_id(req) {
+                .Some(id) => find_todo(cfg.db_path, id, uid)?,
+                .None => .None,
+            }
+            match found {
+                .Some(row) => json_response(200u16, "{\"success\":true,\"todo\":${todo_json(row)}}"),
+                .None => json_err_response(404u16, "todo not found"),
+            }
+        }
+    }
+}
+
+pub fn api_todo_update_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            match api_fields(req, pairs) {
+                .Err(r) => r,
+                .Ok(fields) => {
+                    let id_opt: Option<i64> = parse_param_id(req)
+                    let current: Option<Todo> = match id_opt {
+                        .Some(id) => find_todo(cfg.db_path, id, uid)?,
+                        .None => .None,
+                    }
+                    match current {
+                        .None => json_err_response(404u16, "todo not found"),
+                        .Some(cur) => {
+                            let has_title: bool = fields_contain(fields, "title")
+                            let new_done: Option<bool> = done_of(fields)
+                            if !has_title && new_done is .None {
+                                return json_err_response(422u16, "nothing to update")
+                            }
+                            let new_title: str = if has_title { form_field(fields, "title") } else { cur.title.clone() }
+                            let terr: str = title_error(new_title.clone())
+                            if terr.len() > 0u64 {
+                                return json_err_response(422u16, terr)
+                            }
+                            if has_title {
+                                let _ = set_todo_title_via(wsink, cur.id, uid, new_title.clone())
+                            }
+                            match new_done {
+                                .Some(d) => {
+                                    let _ = set_todo_done_via(wsink, cur.id, uid, if d { 1i64 } else { 0i64 })
+                                }
+                                .None => {}
+                            }
+                            match find_todo(cfg.db_path, cur.id, uid)? {
+                                .Some(row) => json_response(200u16, "{\"success\":true,\"todo\":${todo_json(row)}}"),
+                                .None => json_err_response(404u16, "todo not found"),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn api_todo_delete_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            let found: Option<Todo> = match parse_param_id(req) {
+                .Some(id) => find_todo(cfg.db_path, id, uid)?,
+                .None => .None,
+            }
+            match found {
+                .Some(row) => {
+                    let _ = delete_todo_via(wsink, row.id, uid)
+                    json_response(200u16, "{\"success\":true,\"deleted\":true,\"id\":${row.id}}")
+                }
+                .None => json_err_response(404u16, "todo not found"),
+            }
+        }
+    }
+}
+
+pub fn api_notes_list_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            let rows: Vec<Note> = list_notes_page(cfg.db_path, uid, API_LIST_CAP, 0i64)?
+            let items: str = ""
+            let n: u64 = 0u64
+            for row: Note in rows {
+                if items.len() > 0u64 { items.push(",") }
+                items.push(note_json(row.clone()))
+                n = n + 1u64
+            }
+            json_response(200u16, "{\"success\":true,\"notes\":[${items}],\"count\":${n}}")
+        }
+    }
+}
+
+pub fn api_note_create_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            match api_fields(req, pairs) {
+                .Err(r) => r,
+                .Ok(fields) => {
+                    let title: str = form_field(fields, "title")
+                    let body: str = form_field(fields, "body")
+                    let (terr, berr) = note_errors(title.clone(), body.clone())
+                    if terr.len() > 0u64 || berr.len() > 0u64 {
+                        return json_err_response(422u16, first_err_of(terr, berr))
+                    }
+                    match create_note_via(wsink, title.clone(), body.clone(), uid, now_ms()) {
+                        .None => json_err_response(500u16, "note create failed"),
+                        .Some(made) => {
+                            match find_note(cfg.db_path, made.id, uid)? {
+                                .Some(row) => json_response(201u16, "{\"success\":true,\"note\":${note_json(row)}}"),
+                                .None => json_err_response(500u16, "note create failed"),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn api_note_get_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            let found: Option<Note> = match parse_param_id(req) {
+                .Some(id) => find_note(cfg.db_path, id, uid)?,
+                .None => .None,
+            }
+            match found {
+                .Some(row) => json_response(200u16, "{\"success\":true,\"note\":${note_json(row)}}"),
+                .None => json_err_response(404u16, "note not found"),
+            }
+        }
+    }
+}
+
+pub fn api_note_update_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            match api_fields(req, pairs) {
+                .Err(r) => r,
+                .Ok(fields) => {
+                    let current: Option<Note> = match parse_param_id(req) {
+                        .Some(id) => find_note(cfg.db_path, id, uid)?,
+                        .None => .None,
+                    }
+                    match current {
+                        .None => json_err_response(404u16, "note not found"),
+                        .Some(cur) => {
+                            if !fields_contain(fields, "title") && !fields_contain(fields, "body") {
+                                return json_err_response(422u16, "nothing to update")
+                            }
+                            let title: str = if fields_contain(fields, "title") { form_field(fields, "title") } else { cur.title.clone() }
+                            let body: str = if fields_contain(fields, "body") { form_field(fields, "body") } else { cur.body.clone() }
+                            let (terr, berr) = note_errors(title.clone(), body.clone())
+                            if terr.len() > 0u64 || berr.len() > 0u64 {
+                                return json_err_response(422u16, first_err_of(terr, berr))
+                            }
+                            let _ = update_note_via(wsink, cur.id, uid, title.clone(), body.clone())
+                            match find_note(cfg.db_path, cur.id, uid)? {
+                                .Some(row) => json_response(200u16, "{\"success\":true,\"note\":${note_json(row)}}"),
+                                .None => json_err_response(404u16, "note not found"),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn api_note_delete_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match api_user(cfg, wsink, req)? {
+        .Err(r) => r,
+        .Ok(uid) => {
+            let found: Option<Note> = match parse_param_id(req) {
+                .Some(id) => find_note(cfg.db_path, id, uid)?,
+                .None => .None,
+            }
+            match found {
+                .Some(row) => {
+                    let _ = delete_note_via(wsink, row.id, uid)
+                    json_response(200u16, "{\"success\":true,\"deleted\":true,\"id\":${row.id}}")
+                }
+                .None => json_err_response(404u16, "note not found"),
+            }
+        }
+    }
+}

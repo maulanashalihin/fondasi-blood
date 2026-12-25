@@ -1,0 +1,49 @@
+/// Benchmark harness (`ENABLE_BENCH=true` only; fondasi-rust
+/// handler/bench.rs parity): measures what the app actually serves
+/// — machine group, no session/flash/CSRF, seeded user id 1. Off by
+/// default: the routes answer 404 until the operator opts in locally
+/// (never in production deploys). Seed a user first (id 1, e.g. via
+/// /register): notes.user_id references users(id).
+namespace fondasi_blood
+
+const BENCH_USER_ID: i64 = 1i64
+const BENCH_LIMIT: i64 = 10i64
+
+pub fn bench_list_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    if !cfg.bench_enabled {
+        return http.Response.status(404u16)
+    }
+    let rows: Vec<Note> = list_notes_page(cfg.db_path, BENCH_USER_ID, BENCH_LIMIT, 0i64)?
+    let items: str = ""
+    for row: Note in rows {
+        if items.len() > 0u64 { items.push(",") }
+        items.push(note_json(row.clone()))
+    }
+    json_response(200u16, "{\"data\":[${items}]}")
+}
+
+pub fn bench_create_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    if !cfg.bench_enabled {
+        return http.Response.status(404u16)
+    }
+    let body: str = body_text_of(req)
+    let title: str = match json_str_field(body.clone(), "title") {
+        .Some(v) => v,
+        .None => "".clone(),
+    }
+    let note_body: str = match json_str_field(body.clone(), "body") {
+        .Some(v) => v,
+        .None => "".clone(),
+    }
+    let (terr, berr) = note_errors(title.clone(), note_body.clone())
+    if terr.len() > 0u64 {
+        return json_response(422u16, "{\"error\":\"${json_escape(terr)}\"}")
+    }
+    if berr.len() > 0u64 {
+        return json_response(422u16, "{\"error\":\"${json_escape(berr)}\"}")
+    }
+    match create_note_via(wsink, title.clone(), note_body.clone(), BENCH_USER_ID, now_ms()) {
+        .Some(made) => json_response(201u16, "{\"data\":{\"id\":${made.id}}}"),
+        .None => json_response(500u16, "{\"error\":\"bench create failed\"}"),
+    }
+}

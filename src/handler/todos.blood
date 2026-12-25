@@ -47,6 +47,14 @@ pub fn todos_page_route(cfg: Config, mut req: http.Request) -> http.Response nee
             let todos: Vec<Todo> = list_todos_page(cfg.db_path, user.id, PER_PAGE, offset)?
             let total: u64 = count_todos(cfg.db_path, user.id)?
             let open: u64 = count_open_todos(cfg.db_path, user.id)?
+            if cfg.enable_json_api && wants_json(req) {
+                let items: str = ""
+                for t: Todo in todos {
+                    if items.len() > 0u64 { items.push(",") }
+                    items.push(todo_json(t.clone()))
+                }
+                return json_response(200u16, "{\"data\":[${items}],\"page\":${page},\"total_pages\":${total_pages_of(total)},\"total\":${total}}")
+            }
             let page_html: html.Html = todos_page(user, csrf.clone(), read_flash(req), .None, todos, page, total_pages_of(total), open)
             with_csrf_cookie(cfg, http.Response.html(200u16, page_html), set_cookie)
         }
@@ -59,28 +67,43 @@ pub fn todo_create(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         .Some(user) => {
             let title: str = form_field(pairs, "title")
             let (csrf, set_cookie) = ensure_csrf(req)
-            if !valid_title(title.clone()) {
+            let want_json: bool = cfg.enable_json_api && wants_json(req)
+            let terr: str = title_error(title.clone())
+            if terr.len() > 0u64 {
+                if want_json {
+                    return json_response(422u16, "{\"error\":\"${json_escape(terr)}\"}")
+                }
                 if wants_partial(req) {
                     let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
-                    let frag: html.Html = todo_list_fragment(todos, csrf, .Some("Enter a title up to 200 characters."))
+                    let frag: html.Html = todo_list_fragment(todos, csrf, .Some(terr.clone()))
                     return with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
                 }
                 let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
                 let total: u64 = count_todos(cfg.db_path, user.id)?
                 let open: u64 = count_open_todos(cfg.db_path, user.id)?
-                let page: html.Html = todos_page(user, csrf.clone(), read_flash(req), .Some(title_error(title.clone())), todos, 1u64, total_pages_of(total), open)
+                let page: html.Html = todos_page(user, csrf.clone(), read_flash(req), .Some(terr.clone()), todos, 1u64, total_pages_of(total), open)
                 return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
             }
-            match create_todo_via(wsink, title, user.id, now_ms()) {
-                .Some(_) => {}
-                .None => return server_error(),
-            }
-            if wants_partial(req) {
-                let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
-                let frag: html.Html = todo_list_fragment(todos, csrf, .None)
-                with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
-            } else {
-                redirect303("/todos")
+            match create_todo_via(wsink, title.clone(), user.id, now_ms()) {
+                .Some(made) => {
+                    if want_json {
+                        return json_response(201u16, "{\"data\":{\"id\":${made.id},\"title\":\"${json_escape(title.clone())}\"}}")
+                    }
+                    if wants_partial(req) {
+                        let todos: Vec<Todo> = first_page_todos(cfg.db_path, user.id)?
+                        let frag: html.Html = todo_list_fragment(todos, csrf, .None)
+                        with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
+                    } else {
+                        redirect303("/todos")
+                    }
+                }
+                .None => {
+                    if want_json {
+                        json_response(500u16, "{\"error\":\"todo create failed\"}")
+                    } else {
+                        server_error()
+                    }
+                }
             }
         }
     }

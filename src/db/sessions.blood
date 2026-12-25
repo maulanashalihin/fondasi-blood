@@ -2,6 +2,22 @@
 /// writer in `src/db/writer.blood`). Expiry is enforced in SQL.
 namespace fondasi_blood
 
+/// Boot-time sweep (fondasi-rust `purge` parity): delete expired
+/// sessions and device codes. Runs once at startup before serving;
+/// expiry is also enforced per-read in SQL, so a missed sweep only
+/// costs storage. Counts are logged when anything was removed.
+pub fn purge_expired(path: str) -> () needs { Shim, std.sys.Clock, std.sys.Stdio } {
+    let now: i64 = now_ms()
+    let out: Vec<i64> = [0i64]
+    let s_count: u64 = if Shim.query_int(path, "SELECT COUNT(*) FROM sessions WHERE expires_at < ${now}", mut out) == 0 { out[0u64].to_u64() } else { 0u64 }
+    let _ = Shim.exec(path, "DELETE FROM sessions WHERE expires_at < ${now}")
+    let d_count: u64 = if Shim.query_int(path, "SELECT COUNT(*) FROM device_codes WHERE expires_at < ${now}", mut out) == 0 { out[0u64].to_u64() } else { 0u64 }
+    let _ = Shim.exec(path, "DELETE FROM device_codes WHERE expires_at < ${now}")
+    if s_count > 0u64 || d_count > 0u64 {
+        std.sys.Stdio.eprintln("purge: removed ${s_count} expired sessions, ${d_count} expired device codes")
+    }
+}
+
 pub fn find_user_by_session(path: str, token_hash: str) -> Option<User> needs { Shim, std.sys.Clock } fails { DbError } {
     let now: i64 = now_ms()
     let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
