@@ -1,8 +1,8 @@
-/// Users table: typed SQL, one function per query (the dulak pattern —
-/// raw parameterized SQL, no ORM).
+/// Users table reads (reads go direct to the Shim; creates go through
+/// the group-commit writer in `src/db/writer.blood`).
 namespace fondasi_blood
 
-@derive(sql.Row, Eq, Show)
+@derive(Eq, Show)
 pub struct User {
     id: i64,
     email: str,
@@ -10,10 +10,21 @@ pub struct User {
     created_at: i64,
 }
 
-pub fn find_user_by_email(email: str) -> Option<User> needs { sql.Db } fails { sql.Error } {
-    sql"SELECT id, email, pass_hash, created_at FROM users WHERE email = $email".query_opt<User>()?
-}
-
-pub fn create_user(email: str, pass_hash: str, created_at: i64) -> User needs { sql.Db } fails { sql.Error } {
-    sql"INSERT INTO users(email, pass_hash, created_at) VALUES($email, $pass_hash, $created_at) RETURNING id, email, pass_hash, created_at".returning_one<User>()?
+pub fn find_user_by_email(path: str, email: str) -> Option<User> needs { Shim } fails { DbError } {
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64]
+    let emailbuf: Vec<u8> = zero_buf(512u64)
+    let passbuf: Vec<u8> = zero_buf(512u64)
+    let rc: i32 = Shim.user_by_email(path, email, mut out, mut emailbuf, mut passbuf)
+    if rc == 1 {
+        return .None
+    }
+    if rc != 0 {
+        fail DbError.Failed
+    }
+    .Some(User {
+        id: out[0u64],
+        email: str_from_buf(emailbuf, out[2u64].to_u64()),
+        pass_hash: str_from_buf(passbuf, out[3u64].to_u64()),
+        created_at: out[1u64],
+    })
 }

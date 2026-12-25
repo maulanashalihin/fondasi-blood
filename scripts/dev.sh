@@ -16,7 +16,13 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-command -v blood >/dev/null 2>&1 || export PATH="$HOME/.blood/bin:$PATH"
+# The FFI rewrite needs Blood v0.0.22+ (vendored amalgamation build);
+# prefer that toolchain when installed, else fall back to PATH/default.
+if [ -x "$HOME/.blood/toolchains/v0.0.22/blood" ]; then
+    export PATH="$HOME/.blood/toolchains/v0.0.22:$HOME/.blood/bin:$PATH"
+elif ! command -v blood >/dev/null 2>&1; then
+    export PATH="$HOME/.blood/bin:$PATH"
+fi
 STATE=.fondasi-blood
 BIN="$STATE/app"
 PIDFILE="$STATE/dev.pid"

@@ -4,11 +4,11 @@
 /// apart from HTML pages.
 namespace fondasi_blood
 
-pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let (csrf, set_cookie) = ensure_csrf(req)
-    let page: http.SafeHtml = match current_user(req)? {
+    let page: http.SafeHtml = match current_user(cfg.db_path, req)? {
         .Some(user) => {
-            let todos: Vec<Todo> = list_todos(user.id)?
+            let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
             let total: u64 = todos.len()
             let open: u64 = open_todo_count(todos.view_of())
             authed_home_page(user.email.clone(), csrf.clone(), read_flash(req), total, open)

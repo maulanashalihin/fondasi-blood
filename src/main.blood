@@ -1,42 +1,68 @@
-/// fondasi-blood entry point: load config → open (and migrate) the
-/// SQLite database → serve. One static binary; the only other files it
-/// needs are `.env` and (optionally) the database itself.
+/// fondasi-blood entry point: load config → open the SQLite shim and
+/// migrate → serve via Exchange + WorkerLane with a group-commit writer
+/// actor. One static binary; the only other files it needs are `.env`
+/// and (optionally) the database itself.
 namespace fondasi_blood
 
-pub fn main() -> u8 {
+fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, Shim, std.sys.Stdio } {
+    let limit: u64 = http.WorkerPool.max_workers()
+    let w: u64 = if cfg.workers > limit { limit } else { cfg.workers }
+    let pool: http.WorkerPool = http.WorkerPool.new(http.WorkerConfig { offload: http.OffloadOptions { max_in_flight: 1024u64 }, workers: w }) catch {
+        http.WorkerLimitExceeded { .. } => return 1u8,
+    }
+    defer pool.release()
+    let (srv, handle): (http.BoundServer, http.ServerHandle) = http.BoundServer.bind(http.ServerConfig { addr: http.LOOPBACK, port: cfg.port, max_conns: 1024u64 }) catch {
+        _ => return 1u8,
+    }
+    defer handle.release()
+    let pipe: http.PipeConfig = http.PipeConfig { client: http.ClientReactorConfig.default(), max_in_flight: 1024u64 }
+    let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(1024u64)
+    let raw_wsink: std.sync.Sink<WriteJob> = wjobs.sink()
+    let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_wsink)
+    raw_wsink.release()
+    std.sys.Stdio.eprintln("fondasi-blood listening on http://127.0.0.1:${cfg.port}")
+    let code: u8 = provide { http.SseHub.None, FondasiWorker(cfg, wsink) } {
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(cfg.db_path, wjobs) }
+            let wt = fork { pool.run() }
+            defer pool.close()
+            let ended: u8 = provide { http.WorkerLane.FromPool(pool) } {
+                provide { FondasiRoutes(cfg), http.Ticker.None, http.PipeLane.Live(pipe) } {
+                    try {
+                        srv.run()?
+                        0u8
+                    } catch {
+                        _ => 1u8,
+                    }
+                }
+            }
+            pool.close()
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+            wt.join_ok()
+            ended
+        }
+    }
+    wsink.release()
+    std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+    code
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
     provide { std.sys.Host } {
         let code: u8 = match load_config() {
             .None => 1u8,
             .Some(cfg) => {
-                let port: u16 = cfg.port
-                let db_path: str = cfg.db_path.clone()
-                try {
-                    provide { sql.sqlite.Open(db_path, .{}) } {
-                        init_db()?
-                        provide { FondasiApp(cfg) } {
-                            std.sys.Stdio.eprintln("fondasi-blood listening on http://127.0.0.1:${port}")
-                            try {
-                                http.serve(port)?
-                                0u8
-                            } catch {
-                                std.sys.IoError { .. } => {
-                                    std.sys.Stdio.eprintln("error: failed to serve HTTP")
-                                    1u8
-                                }
-                                err => {
-                                    std.sys.Stdio.eprintln("error: ${std.text.show(err)}")
-                                    1u8
-                                }
-                            }
+                provide { Shim } {
+                    if init_db(cfg.db_path) {
+                        provide { http.DnsLookup, std.tasks.PoolTasks } {
+                            run_server(cfg)
                         }
-                    }
-                } catch {
-                    _ => {
-                        std.sys.Stdio.eprintln("error: failed to start (database)")
+                    } else {
                         1u8
                     }
                 }
-            }
+            },
         }
         code
     }

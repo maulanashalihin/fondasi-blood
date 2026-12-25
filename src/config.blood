@@ -10,6 +10,10 @@ pub struct Config {
     pub base_url: str,
     /// "dev" or "prod". prod enables CSRF checks and Secure cookies.
     pub env: str,
+    /// Worker-pool size for DB routes (Exchange offload). More workers =
+    /// deeper group-commit batches but more read contention; 16 is the
+    /// measured sweet spot, clamped to the host limit at boot.
+    pub workers: u64,
 }
 
 pub fn Config.is_prod(cfg: Config) -> bool {
@@ -48,6 +52,20 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
         problems.push("APP_ENV must be \"dev\" or \"prod\"")
     }
 
+    let workers_raw: str = env_or("WORKERS", "16")
+    let workers: u64 = 16u64
+    try {
+        let parsed_workers: u64 = std.num.parse_u64(workers_raw)?
+        if parsed_workers == 0u64 || parsed_workers > 1024u64 {
+            problems.push("WORKERS must be between 1 and 1024")
+        } else {
+            workers = parsed_workers
+        }
+    } catch {
+        std.Malformed { .. } => problems.push("WORKERS must be a number"),
+        std.Overflow => problems.push("WORKERS must be between 1 and 1024"),
+    }
+
     let base_url: str = env_or("BASE_URL", "http://localhost:8081")
     if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
         problems.push("BASE_URL must start with http:// or https://")
@@ -62,6 +80,7 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
             db_path: env_or("DB_PATH", "./data/app.db"),
             base_url,
             env,
+            workers,
         })
     } else {
         for problem: str in problems {

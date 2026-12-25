@@ -11,6 +11,16 @@ Deploy footprint is one binary plus `.env` plus one SQLite file.
 No Node, no asset build step, no `web/` folder to sync: CSS/JS are
 embedded constants served by the binary itself.
 
+**Architecture (FFI rewrite):** the HTTP layer is `http.Exchange` +
+`WorkerLane` — health/static are answered inline by the reactor, DB
+routes run on a worker pool and call a thin C shim over the vendored
+SQLite amalgamation (`ffi/sqlite3.c`) directly (thread-local
+connections, cached prepared statements, no pool checkout). All writes
+(register, sessions, todo mutations) funnel through one group-commit
+writer actor: drain queued jobs → one transaction → replies after
+commit. Measured on the M4 this shape is in fondasi-rust territory on
+reads and ~5–9× the previous app shape on authed DB pages.
+
 > **Crypto warning.** Upstream Blood marks `std.crypto` early
 > pre-alpha and unaudited ("don't use them in production"). Password
 > hashing here is textbook argon2id (RFC 9106 vector-tested), but
@@ -25,9 +35,10 @@ cp .env.example .env
 # open http://127.0.0.1:8081 — register an account, add a todo
 ```
 
-Requires the `blood` compiler with Clang 16+ (same as any Blood
-program). First `dev` compiles the http/sql dependencies once;
-after that it's a few seconds.
+Requires the **Blood v0.0.22+** compiler with Clang 16+ (`scripts/dev.sh`
+prefers `~/.blood/toolchains/v0.0.22` when installed). First `dev`
+compiles the http dependency plus the vendored SQLite amalgamation
+once (tens of seconds); after that it's a few seconds.
 
 | Command | What it does |
 |---|---|
@@ -96,12 +107,14 @@ Everything below works out of the box and is covered by tests:
   policy, HSTS in prod.
 - **Config**: validated once at boot from env (fail-fast, all
   problems printed). Prod refuses a localhost `BASE_URL`.
-- **Migrations**: embedded `sql.Migration` constants applied
-  forward-only at startup with checksum tracking.
-- **Tests**: `blood test` drives the real app + in-memory SQLite
-  through `http.call` (no sockets): password round-trip, legacy-cost
-  hash verification, home/health/static, register→CRUD→logout,
-  wrong-password login.
+- **Migrations**: embedded `Migration` constants applied
+  forward-only at startup (each in its own transaction) with SHA-256
+  checksum tracking in `schema_migrations`.
+- **Tests**: `blood test` drives the real handlers + a real temp-file
+  SQLite database through `http.call` on the test App layer (shared
+  dispatch with production, real group-commit writer forked in-test):
+  password round-trip, legacy-cost hash verification, home/health/static,
+  register→CRUD→logout, wrong-password login.
 
 ## Configuration
 
@@ -111,6 +124,7 @@ Everything below works out of the box and is covered by tests:
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
 | `BASE_URL` | `http://localhost:8081` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
+| `WORKERS` | `16` | Worker-pool size for DB routes (1–1024, clamped to host limit). More = deeper write batches, more read contention |
 
 ## Structure
 
@@ -124,15 +138,18 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ├── validate.blood  form-shape checks (valid_email/password/title)
 ├── assets.blood    APP_CSS / APP_JS embedded constants
 ├── handler/
-│   ├── router.blood  FondasiApp layer: the single route registry + thin dispatch + auth rate limit
+│   ├── router.blood  FondasiRoutes (Exchange) + FondasiWorker (WorkerHandler) + FondasiAppTest: the single route registry + thin dispatch + auth rate limit
 │   ├── home.blood    / + /health + /static/*
 │   ├── auth.blood    /login, /register, /logout handlers
 │   └── todos.blood   /todos* handlers (page, create, toggle, delete)
 ├── db/
-│   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db()
-│   ├── users.blood       users SQL (find/create by email)
-│   ├── sessions.blood    sessions SQL (create/delete/resolve by token hash)
-│   └── todos.blood       todo SQL (owner-scoped)
+│   ├── ffi.blood         shareable Shim extern service (all SQLite C ops) + DbError
+│   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db() (checksum-tracked)
+│   ├── users.blood       users reads via Shim (find by email)
+│   ├── sessions.blood    session reads via Shim (resolve by token hash)
+│   ├── todos.blood       todo reads via Shim (owner-scoped list/find)
+│   └── writer.blood      group-commit writer actor + WriteJob + send helpers (all writes)
+├── ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md
 ├── auth/
 │   ├── password.blood    argon2id hashing/verification (PHC string)
 │   └── token.blood       token gen/hash, start/current session

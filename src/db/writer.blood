@@ -1,0 +1,299 @@
+/// Group-commit writer: every write (user/session/todo mutations) is
+/// sent as a `WriteJob` to one writer actor task, which drains queued
+/// jobs (cap 128, no artificial delay at low traffic), executes them in
+/// ONE transaction on its own Shim connection, and replies only after
+/// COMMIT — so a handler that `await`s its reply always reads its own
+/// writes afterwards. Reads never touch this path (direct Shim calls
+/// from workers). This mirrors fondasi-rust's single-writer design.
+namespace fondasi_blood
+
+pub enum WriteJob {
+    CreateUser { email: str, pass_hash: str, created_at: i64, reply: std.sync.Sink<Option<User>> },
+    CreateSession { token_hash: str, user_id: i64, created_at: i64, expires_at: i64, reply: std.sync.Sink<bool> },
+    DeleteSession { token_hash: str, reply: std.sync.Sink<bool> },
+    CreateTodo { title: str, user_id: i64, created_at: i64, reply: std.sync.Sink<Option<Todo>> },
+    SetTodoDone { id: i64, user_id: i64, done: i64, reply: std.sync.Sink<bool> },
+    DeleteTodo { id: i64, user_id: i64, reply: std.sync.Sink<bool> },
+}
+
+pub enum WriteOutcome {
+    User(Option<User>),
+    Todo(Option<Todo>),
+    Done(bool),
+}
+
+fn consume_write_reply(move job: WriteJob) -> () {
+    match move job {
+        .CreateUser { reply, .. } => reply.release(),
+        .CreateSession { reply, .. } => reply.release(),
+        .DeleteSession { reply, .. } => reply.release(),
+        .CreateTodo { reply, .. } => reply.release(),
+        .SetTodoDone { reply, .. } => reply.release(),
+        .DeleteTodo { reply, .. } => reply.release(),
+    }
+}
+
+pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { Shim } {
+    loop {
+        let first: WriteJob = try { wjobs.recv()? } catch {
+            std.sync.ChannelClosed { .. } => return,
+        }
+        let batch: Vec<WriteJob> = Vec.new_linear<WriteJob>()
+        batch.push_linear(move first)
+        loop {
+            if batch.len() >= 128u64 { break }
+            match wjobs.try_recv() {
+                .Ok(j) => batch.push_linear(move j),
+                .Err(_) => break,
+            }
+        }
+        let committed: bool = false
+        let results: Vec<WriteOutcome> = Vec.new_linear<WriteOutcome>()
+        if Shim.begin(path) == 0 {
+            for job in batch.view_of() {
+                match job {
+                    .CreateUser { email, pass_hash, created_at, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.user_create(path, email, pass_hash, created_at, mut out)
+                        let r: Option<User> = if rc == 0 {
+                            .Some(User { id: out[0u64], email: email.clone(), pass_hash: pass_hash.clone(), created_at })
+                        } else {
+                            .None
+                        }
+                        results.push_linear(WriteOutcome.User(r))
+                    },
+                    .CreateSession { token_hash, user_id, created_at, expires_at, .. } => {
+                        let ok: bool = Shim.session_create(path, token_hash, user_id, created_at, expires_at) == 0
+                        results.push_linear(WriteOutcome.Done(ok))
+                    },
+                    .DeleteSession { token_hash, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.session_delete(path, token_hash, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0))
+                    },
+                    .CreateTodo { title, user_id, created_at, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.todo_create(path, title, user_id, created_at, mut out)
+                        let r: Option<Todo> = if rc == 0 {
+                            .Some(Todo { id: out[0u64], user_id, title: title.clone(), done: 0i64, created_at })
+                        } else {
+                            .None
+                        }
+                        results.push_linear(WriteOutcome.Todo(r))
+                    },
+                    .SetTodoDone { id, user_id, done, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.todo_set_done(path, id, user_id, done, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                    .DeleteTodo { id, user_id, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.todo_delete(path, id, user_id, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
+                    },
+                }
+            }
+            if Shim.commit(path) == 0 {
+                committed = true
+            } else {
+                let _ = Shim.rollback(path)
+            }
+        }
+        let idx0: u64 = 0u64
+        for job in batch.view_of() {
+            match job {
+                .CreateUser { reply, .. } => {
+                    let r: Option<User> = if committed && idx0 < results.len() {
+                        match results[idx0].clone() {
+                            .User(v) => v,
+                            _ => .None,
+                        }
+                    } else { .None }
+                    let _ = reply.try_send(r)
+                },
+                .CreateSession { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .DeleteSession { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .CreateTodo { reply, .. } => {
+                    let r: Option<Todo> = if committed && idx0 < results.len() {
+                        match results[idx0].clone() {
+                            .Todo(v) => v,
+                            _ => .None,
+                        }
+                    } else { .None }
+                    let _ = reply.try_send(r)
+                },
+                .SetTodoDone { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+                .DeleteTodo { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
+            }
+            idx0 += 1u64
+        }
+        for job in move batch {
+            consume_write_reply(job)
+        }
+    }
+}
+
+// Send-side helpers used by handlers. Each enqueues one job and waits for
+// the writer's post-commit reply; channel failure maps to None/false.
+
+pub fn create_user_via(wsink: std.sync.Sink<WriteJob>, email: str, pass_hash: str, created_at: i64) -> Option<User> {
+    let reply: std.sync.Channel<Option<User>> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<Option<User>> = reply.sink()
+    match wsink.send(WriteJob.CreateUser { email: email.clone(), pass_hash: pass_hash.clone(), created_at, reply: rq }) {
+        .Ok(()) => {
+            let out: Option<User> = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return .None
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            .None
+        },
+    }
+}
+
+pub fn create_session_via(wsink: std.sync.Sink<WriteJob>, token_hash: str, user_id: i64, created_at: i64, expires_at: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.CreateSession { token_hash: token_hash.clone(), user_id, created_at, expires_at, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn delete_session_via(wsink: std.sync.Sink<WriteJob>, token_hash: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.DeleteSession { token_hash: token_hash.clone(), reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn create_todo_via(wsink: std.sync.Sink<WriteJob>, title: str, user_id: i64, created_at: i64) -> Option<Todo> {
+    let reply: std.sync.Channel<Option<Todo>> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<Option<Todo>> = reply.sink()
+    match wsink.send(WriteJob.CreateTodo { title: title.clone(), user_id, created_at, reply: rq }) {
+        .Ok(()) => {
+            let out: Option<Todo> = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return .None
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            .None
+        },
+    }
+}
+
+pub fn set_todo_done_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64, done: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.SetTodoDone { id, user_id, done, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+pub fn delete_todo_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.DeleteTodo { id, user_id, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}

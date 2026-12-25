@@ -1,19 +1,22 @@
-/// Composition root: the one `http.App` layer. It registers route ids
-/// and switches to the domain handler in `src/handler/` named by the
-/// URL's first segment — nothing else lives here:
+/// Composition root: route registry + dispatch for both server shapes.
 ///
-///   /            handler/home.blood    /todos*      handler/todos.blood
-///   /login       handler/auth.blood    /register    handler/auth.blood
-///   /health      handler/home.blood    /static/*    handler/home.blood
+/// Production (`main`): `FondasiRoutes` (http.Exchange) answers health and
+/// static assets inline on the reactor; every DB route is declared
+/// `BodyPlan.Worker` and runs on `FondasiWorker` (http.WorkerHandler,
+/// shareable) on the worker pool, calling the Shim directly for reads and
+/// the group-commit writer (src/db/writer.blood) for writes.
 ///
-/// Cross-cutting concerns run in a fixed order: unmatched → auth rate
-/// limit → CSRF (top of dispatch) → handler → flash clear → security
-/// headers.
+/// Tests: `FondasiAppTest` (http.App) reuses the exact same
+/// `dispatch_worker` logic so `http.call` exercises the real handlers
+/// against a temp-file DB (writes go straight to the Shim there).
+///
+/// Cross-cutting order (unchanged): unmatched → auth rate limit → CSRF
+/// (top of dispatch) → handler → flash clear → security headers.
 namespace fondasi_blood
 
 /// Valid-format PHC string verified against when the email is unknown,
 /// so login timing does not reveal whether an account exists.
-const DUMMY_HASH: str = "argon2id$$v=19$$m=65536,t=3,p=1$$00000000000000000000000000000000$$0000000000000000000000000000000000000000000000000000000000000000"
+const DUMMY_HASH: str = "argon2id$$v=19$$m=65536,t=3,p=1$$0000000000000000000000000000000000000000000000000000000000000000"
 
 fn redirect303(to: str) -> http.Response {
     http.Response.empty(303u16).with_header("Location", to)
@@ -54,7 +57,24 @@ fn parse_param_id(req: http.Request) -> Option<i64> {
     }
 }
 
-fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+/// Fixed-window auth limiter state check (30 attempts/minute, global per
+/// process — a documented swap point, not a per-IP guarantee).
+fn auth_rate_limited(window: std.sync.Atomic<u64>, count: std.sync.Atomic<u64>) -> bool needs { std.sys.Clock } {
+    let cur: u64 = std.sys.Clock.now() / 60_000_000_000u64
+    let seen: u64 = window.load(std.sync.Ordering.Acquire)
+    if seen != cur {
+        window.store(cur, std.sync.Ordering.Release)
+        count.store(0u64, std.sync.Ordering.Release)
+    }
+    let n: u64 = count.fetch_add(1u64, std.sync.Ordering.AcqRel)
+    n >= 30u64
+}
+
+fn rate_limited_body() -> http.Response {
+    http.Response.text(429u16, "Too many attempts — try again in a minute.\n")
+}
+
+fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let is_post: bool = match req.method() {
         .Post => true,
         _ => false,
@@ -62,20 +82,20 @@ fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db,
     let pairs: Vec<(str, str)> = if is_post { form_pairs(req) } else { Vec.new() }
     if is_post && !csrf_ok(cfg, req, pairs) {
         let (csrf, set_cookie) = ensure_csrf(req)
-        return with_csrf_cookie(cfg, http.Response.html(400u16, error_page("400", "Invalid form token — reload the page and try again.", email_of(current_user(req)?), csrf, read_flash(req))), set_cookie)
+        return with_csrf_cookie(cfg, http.Response.html(400u16, error_page("400", "Invalid form token — reload the page and try again.", email_of(current_user(cfg.db_path, req)?), csrf, read_flash(req))), set_cookie)
     }
 
     match req.route_id() {
         0u32 => home_route(cfg, mut req)?,
         1u32 => login_page_route(cfg, mut req)?,
-        2u32 => login_submit(cfg, mut req, pairs)?,
+        2u32 => login_submit(cfg, wsink, mut req, pairs)?,
         3u32 => register_page_route(cfg, mut req)?,
-        4u32 => register_submit(cfg, mut req, pairs)?,
-        5u32 => logout_submit(cfg, mut req)?,
+        4u32 => register_submit(cfg, wsink, mut req, pairs)?,
+        5u32 => logout_submit(cfg, wsink, mut req),
         6u32 => todos_page_route(cfg, mut req)?,
-        7u32 => todo_create(cfg, mut req, pairs)?,
-        8u32 => todo_action(cfg, mut req, true)?,
-        9u32 => todo_action(cfg, mut req, false)?,
+        7u32 => todo_create(cfg, wsink, mut req, pairs)?,
+        8u32 => todo_action(cfg, wsink, mut req, true)?,
+        9u32 => todo_action(cfg, wsink, mut req, false)?,
         10u32 => health_route(),
         11u32 => css_route(),
         12u32 => js_route(),
@@ -84,27 +104,102 @@ fn dispatch(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db,
     }
 }
 
-layer FondasiApp(cfg: Config): http.App needs { sql.Db, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
-    // Fixed-window auth rate limiter: attempts per minute, shared across
-    // IPs (swap for a per-IP store when you scale past one process).
+fn finish_response(cfg: Config, mut req: http.Request, move resp: http.Response) -> http.Response {
+    let is_get: bool = match req.method() {
+        .Get => true,
+        _ => false,
+    }
+    let resp: http.Response = if is_get {
+        match read_flash(req) {
+            .Some(_) => clear_flash(cfg, resp),
+            .None => resp,
+        }
+    } else {
+        resp
+    }
+    apply_security_headers(cfg, resp)
+}
+
+fn register_app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(http.Method.Get, "/", 0u32)?
+    b.add(http.Method.Get, "/login", 1u32)?
+    b.add(http.Method.Post, "/login", 2u32)?
+    b.add(http.Method.Get, "/register", 3u32)?
+    b.add(http.Method.Post, "/register", 4u32)?
+    b.add(http.Method.Post, "/logout", 5u32)?
+    b.add(http.Method.Get, "/todos", 6u32)?
+    b.add(http.Method.Post, "/todos", 7u32)?
+    b.add(http.Method.Post, "/todos/{id}/toggle", 8u32)?
+    b.add(http.Method.Post, "/todos/{id}/delete", 9u32)?
+    b.add(http.Method.Get, "/health", 10u32)?
+    b.add(http.Method.Get, "/static/app.css", 11u32)?
+    b.add(http.Method.Get, "/static/app.js", 12u32)?
+    b.add(http.Method.Get, "/favicon.svg", 13u32)?
+}
+
+/// Production reactor side: health + static assets inline, everything
+/// else offloaded to the worker pool.
+layer FondasiRoutes(cfg: Config): http.Exchange {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_with_plan(http.Method.Get, "/", 0u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/login", 1u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/login", 2u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/register", 3u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/register", 4u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/logout", 5u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/todos", 6u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/todos", 7u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/todos/{id}/toggle", 8u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Post, "/todos/{id}/delete", 9u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/health", 10u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/static/app.css", 11u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/static/app.js", 12u32, http.BodyPlan.Discard)?
+        b.add_with_plan(http.Method.Get, "/favicon.svg", 13u32, http.BodyPlan.Discard)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let resp: http.Response = match meta.route_id {
+            10u32 => health_route(),
+            11u32 => css_route(),
+            12u32 => js_route(),
+            13u32 => favicon_route(),
+            _ => http.Response.status(meta.match_status),
+        }
+        http.Outcome.Reply(apply_security_headers(cfg, resp))
+    }
+}
+
+/// Production worker side: auth rate limit → dispatch → finish.
+layer FondasiWorker(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.WorkerHandler needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
+    let auth_window: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
+    let auth_count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if (meta.route_id == 2u32 || meta.route_id == 4u32) && auth_rate_limited(auth_window, auth_count) {
+            return http.Outcome.Reply(apply_security_headers(cfg, rate_limited_body()))
+        }
+        let resp: http.Response = try {
+            dispatch_worker(cfg, wsink, mut req)?
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("error: ${std.text.show(err)}")
+                server_error()
+            },
+        }
+        http.Outcome.Reply(finish_response(cfg, mut req, resp))
+    }
+}
+
+/// Test-only App layer over the same dispatch logic (http.call drives
+/// App; writes go to the provided writer sink exactly as in production
+/// when the test forks `writer_actor`, or direct Shim writes when the
+/// test provides a sink whose writer it forks itself — see app_tests).
+layer FondasiAppTest(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.App needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Stdio } {
     let auth_window: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
     let auth_count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
 
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
-        b.add(http.Method.Get, "/", 0u32)?
-        b.add(http.Method.Get, "/login", 1u32)?
-        b.add(http.Method.Post, "/login", 2u32)?
-        b.add(http.Method.Get, "/register", 3u32)?
-        b.add(http.Method.Post, "/register", 4u32)?
-        b.add(http.Method.Post, "/logout", 5u32)?
-        b.add(http.Method.Get, "/todos", 6u32)?
-        b.add(http.Method.Post, "/todos", 7u32)?
-        b.add(http.Method.Post, "/todos/{id}/toggle", 8u32)?
-        b.add(http.Method.Post, "/todos/{id}/delete", 9u32)?
-        b.add(http.Method.Get, "/health", 10u32)?
-        b.add(http.Method.Get, "/static/app.css", 11u32)?
-        b.add(http.Method.Get, "/static/app.js", 12u32)?
-        b.add(http.Method.Get, "/favicon.svg", 13u32)?
+        register_app_routes(mut b)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -112,38 +207,17 @@ layer FondasiApp(cfg: Config): http.App needs { sql.Db, std.sys.Clock, std.sys.R
             return apply_security_headers(cfg, res)
         }
         let route: u32 = req.route_id()
-        if route == 2u32 || route == 4u32 {
-            let cur: u64 = std.sys.Clock.now() / 60_000_000_000u64
-            let seen: u64 = auth_window.load(std.sync.Ordering.Acquire)
-            if seen != cur {
-                auth_window.store(cur, std.sync.Ordering.Release)
-                auth_count.store(0u64, std.sync.Ordering.Release)
-            }
-            let n: u64 = auth_count.fetch_add(1u64, std.sync.Ordering.AcqRel)
-            if n >= 30u64 {
-                return apply_security_headers(cfg, http.Response.text(429u16, "Too many attempts — try again in a minute.\n"))
-            }
+        if (route == 2u32 || route == 4u32) && auth_rate_limited(auth_window, auth_count) {
+            return apply_security_headers(cfg, rate_limited_body())
         }
         let resp: http.Response = try {
-            dispatch(cfg, mut req)?
+            dispatch_worker(cfg, wsink, mut req)?
         } catch {
             err => {
                 std.sys.Stdio.eprintln("error: ${std.text.show(err)}")
                 server_error()
-            }
+            },
         }
-        let is_get: bool = match req.method() {
-            .Get => true,
-            _ => false,
-        }
-        let resp: http.Response = if is_get {
-            match read_flash(req) {
-                .Some(_) => clear_flash(cfg, resp),
-                .None => resp,
-            }
-        } else {
-            resp
-        }
-        apply_security_headers(cfg, resp)
+        finish_response(cfg, mut req, resp)
     }
 }

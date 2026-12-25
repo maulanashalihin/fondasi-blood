@@ -1,16 +1,23 @@
-/// Sessions table: typed SQL, one function per query. Only token
-/// hashes are stored; expiry is enforced in the lookup query.
+/// Sessions table reads (creates/deletes go through the group-commit
+/// writer in `src/db/writer.blood`). Expiry is enforced in SQL.
 namespace fondasi_blood
 
-pub fn create_session(token_hash: str, user_id: i64, created_at: i64, expires_at: i64) needs { sql.Db } fails { sql.Error } {
-    let _ = sql"INSERT INTO sessions(token_hash, user_id, created_at, expires_at) VALUES($token_hash, $user_id, $created_at, $expires_at)".exec()?
-}
-
-pub fn delete_session(token_hash: str) needs { sql.Db } fails { sql.Error } {
-    let _ = sql"DELETE FROM sessions WHERE token_hash = $token_hash".exec()?
-}
-
-fn find_user_by_session(token_hash: str) -> Option<User> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+pub fn find_user_by_session(path: str, token_hash: str) -> Option<User> needs { Shim, std.sys.Clock } fails { DbError } {
     let now: i64 = now_ms()
-    sql"SELECT u.id, u.email, u.pass_hash, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $token_hash AND s.expires_at > $now".query_opt<User>()?
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64]
+    let emailbuf: Vec<u8> = zero_buf(512u64)
+    let passbuf: Vec<u8> = zero_buf(512u64)
+    let rc: i32 = Shim.session_resolve(path, token_hash, now, mut out, mut emailbuf, mut passbuf)
+    if rc == 1 {
+        return .None
+    }
+    if rc != 0 {
+        fail DbError.Failed
+    }
+    .Some(User {
+        id: out[0u64],
+        email: str_from_buf(emailbuf, out[2u64].to_u64()),
+        pass_hash: str_from_buf(passbuf, out[3u64].to_u64()),
+        created_at: out[1u64],
+    })
 }

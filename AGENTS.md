@@ -6,13 +6,20 @@ code structurally consistent.
 
 ## Stack
 
-- **Blood, one static binary.** Deps: `http`, `sql`, `sql.sqlite`
-  (`bsqlite`, pure Blood/SQLite — no system libraries).
+- **Blood v0.0.22+, one static binary.** Dep: `http` only, plus the
+  vendored SQLite C amalgamation (`ffi/sqlite3.c`, 3.50.4) behind a
+  thin C shim (`ffi/shim.c`) — see `ffi/README.md`. No `sql`/`bsqlite`.
+- **Server shape:** `http.Exchange` + `WorkerLane`. Health/static are
+  answered inline by the reactor (`FondasiRoutes`); every DB route runs
+  on the worker pool (`FondasiWorker`, `BodyPlan.Worker`).
 - **Server-rendered HTML** via `http.HtmlBuf` → `http.SafeHtml`.
   User data only through `b.text`/`b.attr` (auto-escaped); raw
   strings are for markup this package wrote itself.
-- **SQLite** through typed `sql"..."` queries + `@derive(sql.Row)`
-  structs. No ORM, no codegen.
+- **SQLite** through the shareable `Shim` extern service
+  (`src/db/ffi.blood`): thread-local connections + cached prepared
+  statements in C. Reads call the shim directly from workers; writes
+  go through the group-commit writer actor (`src/db/writer.blood`).
+  No ORM, no codegen.
 
 ## Layout (hard rules)
 
@@ -22,20 +29,27 @@ code structurally consistent.
    `auth/`, `handler/`, `middleware/`, `templates/`); Blood modules
    are namespaces, so a file in a subfolder still declares
    `namespace fondasi_blood`. Handlers live in
-   `src/handler/<domain>.blood`, SQL in `src/db/<domain>.blood`,
+   `src/handler/<domain>.blood`, DB access in `src/db/<domain>.blood`,
    auth mechanics in `src/auth/`, cross-cutting helpers in
    `src/middleware/`, rendering in `src/templates/`. Composition
    (the single route registry + thin dispatch) is
-   `src/handler/router.blood` only. New domain =
-   `src/db/<domain>.blood` + `src/handler/<domain>.blood` + page
-   functions in `src/templates/pages.blood` + checks in
-   `src/validate.blood` + one route id/arm in
-   `src/handler/router.blood`. Never register routes anywhere else
-   (the `FondasiApp.routes` + `dispatch` pair is the single registry).
-2. **All SQL lives in `src/db/`** as one typed function per query
-   (see `src/db/todos.blood`), parameterized with `sql"$var"`.
-   Owner-scoping (`AND user_id = $user_id`) belongs in SQL, not in
-   handler checks. Handlers never build SQL strings by hand.
+   `src/handler/router.blood` only: `FondasiRoutes` (Exchange,
+   reactor-inline health/static), `FondasiWorker` (WorkerHandler) and
+   `FondasiAppTest` (App, tests) all share `dispatch_worker`. New
+   domain = `src/db/<domain>.blood` (+ shim prepared statement in
+   `ffi/shim.c` when the query shape is new) +
+   `src/handler/<domain>.blood` + page functions in
+   `src/templates/pages.blood` + checks in `src/validate.blood` + one
+   route id/arm in `src/handler/router.blood` (both registrations).
+   Never register routes anywhere else.
+2. **All DB access lives in `src/db/`** as one typed function per query
+   (see `src/db/todos.blood`). Reads are direct `Shim` calls with
+   prepared statements cached in C; writes are `WriteJob`s executed by
+   the group-commit writer (`src/db/writer.blood`, send helpers named
+   `*_via`). Owner-scoping (`AND user_id = ?`) belongs in SQL, not in
+   handler checks. Handlers never build SQL strings by hand; the only
+   SQL text outside `ffi/shim.c` is the migration consts and the
+   migration bookkeeping queries in `src/db/migrations.blood`.
 3. **Migrations are consts in `src/db/migrations.blood`**, registered in order in
    `all_migrations()`. Never edit an applied migration — add the
    next `MIGRATION_N`. (Blood has no `include_str!`; embedded string
@@ -70,9 +84,10 @@ code structurally consistent.
   (`expires_at > now`).
 - Unknown-email login still runs a full argon2id verify against
   `DUMMY_HASH` (handler/router.blood) — keep the timing uniform.
-- Rate limit: 30 auth attempts/minute fixed window in
-  `FondasiApp.handle` (atomics). It is global per process — a
-  documented swap point, not a per-IP guarantee.
+- Rate limit: 30 auth attempts/minute fixed window via
+  `auth_rate_limited` in `src/handler/router.blood` (atomics in the
+  Worker/Test layers). It is global per process — a documented swap
+  point, not a per-IP guarantee.
 - `std.crypto` is upstream pre-alpha/unaudited. `hash_password` /
   `verify_password` are the only crypto call sites for passwords;
   keep it that way so the swap stays two functions.
@@ -86,7 +101,12 @@ code structurally consistent.
 - Verify before finishing: `./scripts/dev.sh check` and
   `./scripts/dev.sh test` green. New features add tests following
   the `src/app_tests.blood` pattern (register → act → assert on status,
-  headers, and body via `http.call` + `sql.sqlite.MemoryWith`).
+  headers, and body via `http.call` on `FondasiAppTest` + a temp-file
+  DB through the Shim, with `writer_actor` forked in a `scope`).
+- Toolchain: Blood **v0.0.22+** (`scripts/dev.sh` prefers
+  `~/.blood/toolchains/v0.0.22` when present). Tests run against a
+  temp-file DB per test (unique path + `reset_db` DROP) — the Shim
+  switches thread-local connections by path.
 
 ## Style
 

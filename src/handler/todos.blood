@@ -3,37 +3,40 @@
 /// form posts redirect — same handler serves both, like fondasi.
 namespace fondasi_blood
 
-pub fn todos_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
-    match current_user(req)? {
+pub fn todos_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
         .None => with_flash(cfg, redirect303("/login"), "Log in to see your todos."),
         .Some(user) => {
             let (csrf, set_cookie) = ensure_csrf(req)
-            let todos: Vec<Todo> = list_todos(user.id)?
+            let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
             let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .None, todos)
             with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
         }
     }
 }
 
-pub fn todo_create(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
-    match current_user(req)? {
+pub fn todo_create(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
         .None => redirect303("/login"),
         .Some(user) => {
             let title: str = form_field(pairs, "title")
             let (csrf, set_cookie) = ensure_csrf(req)
             if !valid_title(title.clone()) {
                 if wants_partial(req) {
-                    let todos: Vec<Todo> = list_todos(user.id)?
+                    let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
                     let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .Some("Enter a title up to 200 characters."))
                     return with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
                 }
-                let todos: Vec<Todo> = list_todos(user.id)?
+                let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
                 let page: http.SafeHtml = todos_page(user.email.clone(), csrf.clone(), read_flash(req), .Some("Enter a title up to 200 characters."), todos)
                 return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
             }
-            create_todo(user.id, title, now_ms())?
+            match create_todo_via(wsink, title, user.id, now_ms()) {
+                .Some(_) => {}
+                .None => return server_error(),
+            }
             if wants_partial(req) {
-                let todos: Vec<Todo> = list_todos(user.id)?
+                let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
                 let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
                 with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
             } else {
@@ -45,13 +48,13 @@ pub fn todo_create(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) -
 
 /// Toggle (`toggle == true`) or delete one of the caller's todos.
 /// Unknown or other-owned ids are a 404 by SQL construction.
-pub fn todo_action(cfg: Config, mut req: http.Request, toggle: bool) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
-    match current_user(req)? {
+pub fn todo_action(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, toggle: bool) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
         .None => redirect303("/login"),
         .Some(user) => {
             let (csrf, set_cookie) = ensure_csrf(req)
             let found: Option<Todo> = match parse_param_id(req) {
-                .Some(id) => find_todo(id, user.id)?,
+                .Some(id) => find_todo(cfg.db_path, id, user.id)?,
                 .None => .None,
             }
             match found {
@@ -62,12 +65,12 @@ pub fn todo_action(cfg: Config, mut req: http.Request, toggle: bool) -> http.Res
                 .Some(todo) => {
                     if toggle {
                         let next_done: i64 = if todo.done == 1i64 { 0i64 } else { 1i64 }
-                        set_todo_done(todo.id, user.id, next_done)?
+                        let _ = set_todo_done_via(wsink, todo.id, user.id, next_done)
                     } else {
-                        delete_todo(todo.id, user.id)?
+                        let _ = delete_todo_via(wsink, todo.id, user.id)
                     }
                     if wants_partial(req) {
-                        let todos: Vec<Todo> = list_todos(user.id)?
+                        let todos: Vec<Todo> = list_todos(cfg.db_path, user.id)?
                         let frag: http.SafeHtml = todo_list_fragment(todos, csrf, .None)
                         with_csrf_cookie(cfg, http.Response.html(200u16, frag), set_cookie)
                     } else {

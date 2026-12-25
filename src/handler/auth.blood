@@ -2,8 +2,8 @@
 /// (Password/session mechanics live in `src/auth/`, SQL in `src/db/`.)
 namespace fondasi_blood
 
-pub fn login_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
-    match current_user(req)? {
+pub fn login_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
         .Some(_) => redirect303("/todos"),
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
@@ -12,8 +12,8 @@ pub fn login_page_route(cfg: Config, mut req: http.Request) -> http.Response nee
     }
 }
 
-pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
-    match current_user(req)? {
+pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
+    match current_user(cfg.db_path, req)? {
         .Some(_) => redirect303("/todos"),
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
@@ -22,10 +22,10 @@ pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response 
     }
 }
 
-pub fn login_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let email: str = form_field(pairs, "email")
     let password: str = form_field(pairs, "password")
-    let user_id: Option<i64> = match find_user_by_email(email.clone())? {
+    let user_id: Option<i64> = match find_user_by_email(cfg.db_path, email.clone())? {
         .Some(u) => {
             if verify_password(password.clone(), u.pass_hash.clone()) {
                 .Some(u.id)
@@ -40,7 +40,7 @@ pub fn login_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) 
     }
     match user_id {
         .Some(id) => {
-            match start_session(id)? {
+            match start_session(wsink, id) {
                 .Some(token) => {
                     let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
                     with_flash(cfg, resp, "Welcome back.")
@@ -56,7 +56,7 @@ pub fn login_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) 
     }
 }
 
-pub fn register_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { sql.Db, std.sys.Clock, std.sys.Random } fails { sql.Error } {
+pub fn register_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request, pairs: Vec<(str, str)>) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let email: str = form_field(pairs, "email")
     let password: str = form_field(pairs, "password")
     let (csrf, set_cookie) = ensure_csrf(req)
@@ -68,7 +68,7 @@ pub fn register_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)
         let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .None, .Some("use at least 8 characters."), email.clone())
         return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
     }
-    match find_user_by_email(email.clone())? {
+    match find_user_by_email(cfg.db_path, email.clone())? {
         .Some(_) => {
             let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("that email is already registered."), .None, email.clone())
             with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
@@ -77,12 +77,14 @@ pub fn register_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)
             match hash_password(password.clone()) {
                 .None => server_error(),
                 .Some(pass_hash) => {
-                    let user: User = create_user(email, pass_hash, now_ms())?
-                    match start_session(user.id)? {
-                        .Some(token) => {
-                            let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
-                            with_flash(cfg, resp, "Account created.")
-                        }
+                    match create_user_via(wsink, email, pass_hash, now_ms()) {
+                        .Some(user) => match start_session(wsink, user.id) {
+                            .Some(token) => {
+                                let resp: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, 2592000u64))
+                                with_flash(cfg, resp, "Account created.")
+                            }
+                            .None => server_error(),
+                        },
                         .None => server_error(),
                     }
                 }
@@ -91,11 +93,13 @@ pub fn register_submit(cfg: Config, mut req: http.Request, pairs: Vec<(str, str)
     }
 }
 
-pub fn logout_submit(cfg: Config, mut req: http.Request) -> http.Response needs { sql.Db } fails { sql.Error } {
+pub fn logout_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response {
     match req.header("Cookie") {
         .Some(header) => {
             match http.Cookie.get(header, SESSION_COOKIE) {
-                .Some(token) => delete_session(hash_token(token))?,
+                .Some(token) => {
+                    let _ = delete_session_via(wsink, hash_token(token))
+                },
                 .None => {}
             }
         }

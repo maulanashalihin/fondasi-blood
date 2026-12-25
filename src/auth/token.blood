@@ -23,18 +23,22 @@ pub fn hash_token(token: str) -> str {
 
 /// The logged-in user for this request, from the session cookie.
 /// `.None` covers missing, unknown, and expired sessions alike.
-pub fn current_user(req: http.Request) -> Option<User> needs { sql.Db, std.sys.Clock } fails { sql.Error } {
+pub fn current_user(path: str, req: http.Request) -> Option<User> needs { Shim, std.sys.Clock } fails { DbError } {
     let .Some(header) = req.header("Cookie") else { return .None }
     let .Some(token) = http.Cookie.get(header, SESSION_COOKIE) else { return .None }
     if token.len() == 0u64 { return .None }
-    find_user_by_session(hash_token(token))?
+    find_user_by_session(path, hash_token(token))?
 }
 
-/// Open a new session for `user_id` and return the raw cookie token.
-/// The caller sets the cookie; only its hash touches the database.
-pub fn start_session(user_id: i64) -> Option<str> needs { sql.Db, std.sys.Random, std.sys.Clock } fails { sql.Error } {
+/// Open a new session for `user_id` (via the group-commit writer) and
+/// return the raw cookie token. The caller sets the cookie; only its
+/// hash touches the database.
+pub fn start_session(wsink: std.sync.Sink<WriteJob>, user_id: i64) -> Option<str> needs { std.sys.Random, std.sys.Clock } {
     let .Some(token) = gen_token() else { return .None }
     let now: i64 = now_ms()
-    create_session(hash_token(token), user_id, now, now + SESSION_TTL_MS)?
-    .Some(token)
+    if create_session_via(wsink, hash_token(token.clone()), user_id, now, now + SESSION_TTL_MS) {
+        .Some(token)
+    } else {
+        .None
+    }
 }

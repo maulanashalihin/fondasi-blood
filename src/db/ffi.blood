@@ -1,0 +1,35 @@
+/// FFI boundary to the vendored SQLite C engine (ffi/shim.c) plus the
+/// crate-wide DB error type. `Shim` is a *shareable* extern service:
+/// stateless C calls, safe to call from parallel workers concurrently.
+/// Every op takes the DB path first; the C side keeps one thread-local
+/// connection (and cached prepared statements) per carrier thread and
+/// switches connections when the path changes (used by tests).
+/// Return codes: 0 ok, 1 not-found/no-row, <0 error.
+namespace fondasi_blood
+
+@derive(Eq, Show)
+pub enum DbError {
+    Failed,
+}
+
+pub shareable extern service Shim {
+    fn ensure(path: [u8]) -> i32 = "shim_ensure"
+    fn exec(path: [u8], sql: [u8]) -> i32 = "shim_exec"
+    fn query_int(path: [u8], sql: [u8], mut out: [i64]) -> i32 = "shim_query_int"
+    fn query_text(path: [u8], sql: [u8], mut buf: [u8], mut out: [i64]) -> i32 = "shim_query_text"
+    fn user_by_email(path: [u8], email: [u8], mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8]) -> i32 = "shim_user_by_email"
+    fn user_create(path: [u8], email: [u8], pass: [u8], created_at: i64, mut out: [i64]) -> i32 = "shim_user_create"
+    fn session_create(path: [u8], hash: [u8], user_id: i64, created_at: i64, expires_at: i64) -> i32 = "shim_session_create"
+    fn session_resolve(path: [u8], hash: [u8], now_ms: i64, mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8]) -> i32 = "shim_session_resolve"
+    fn session_delete(path: [u8], hash: [u8], mut out: [i64]) -> i32 = "shim_session_delete"
+    fn todo_count(path: [u8], user_id: i64, mut out: [i64]) -> i32 = "shim_todo_count"
+    fn todo_list_flat(path: [u8], user_id: i64, mut vals: [i64], mut names: [u8], mut out: [i64]) -> i32 = "shim_todo_list_flat"
+    fn todo_find(path: [u8], id: i64, user_id: i64, mut out: [i64], mut titlebuf: [u8]) -> i32 = "shim_todo_find"
+    fn todo_create(path: [u8], title: [u8], user_id: i64, created_at: i64, mut out: [i64]) -> i32 = "shim_todo_create"
+    fn todo_set_done(path: [u8], id: i64, user_id: i64, done: i64, mut out: [i64]) -> i32 = "shim_todo_set_done"
+    fn todo_delete(path: [u8], id: i64, user_id: i64, mut out: [i64]) -> i32 = "shim_todo_delete"
+    fn migration_insert(path: [u8], version: i64, name: [u8], checksum: [u8]) -> i32 = "shim_migration_insert"
+    fn begin(path: [u8]) -> i32 = "shim_begin"
+    fn commit(path: [u8]) -> i32 = "shim_commit"
+    fn rollback(path: [u8]) -> i32 = "shim_rollback"
+}
