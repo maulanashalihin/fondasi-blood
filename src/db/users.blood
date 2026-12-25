@@ -22,13 +22,26 @@ pub fn display_name(name: str, email: str) -> str {
 /// Avatar initial: first character of the display text, uppercased
 /// for ASCII (fondasi-rust `DisplayUser::initial`).
 pub fn initial_of_text(s: str) -> str {
-    let sb: [u8] = s
-    if sb.len() == 0u64 { return "?" }
-    let code: u32 = sb[0].to_u32()
-    let up: u32 = if code >= 97u32 && code <= 122u32 { code - 32u32 } else { code }
-    let out: str = ""
-    out.push_char(std.text.Char(up))
-    out
+    // fondasi-rust `DisplayUser::initial`: first alphanumeric scalar,
+    // uppercased; "?" when there is none. ASCII + Latin-1 case mapping
+    // is all Blood's std offers without a unicode case table — enough
+    // for the initials our own names produce.
+    for c: u32 in s.chars() {
+        let alnum: bool = (c >= 48u32 && c <= 57u32) || (c >= 65u32 && c <= 90u32) || (c >= 97u32 && c <= 122u32) || c >= 128u32
+        if alnum {
+            let up: u32 = if c >= 97u32 && c <= 122u32 {
+                c - 32u32
+            } else if c >= 224u32 && c <= 254u32 && c != 247u32 {
+                c - 32u32
+            } else {
+                c
+            }
+            let out: str = ""
+            out.push_char(std.text.Char(up))
+            return out
+        }
+    }
+    "?"
 }
 
 fn user_from_bufs(out: Vec<i64>, emailbuf: Vec<u8>, passbuf: Vec<u8>, namebuf: Vec<u8>, rolebuf: Vec<u8>) -> User {

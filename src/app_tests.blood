@@ -33,6 +33,20 @@ fn reset_db(path: str) -> () needs { Shim, std.sys.Stdio } {
     assert init_db(path)
 }
 
+/// Fixed-env map for config tests (`std.sys.Env.Fixed`): `set` returns
+/// the next map, so fold pairs into an initially empty map.
+fn test_env(pairs: [(str, str)]) -> std.sys.EnvMap {
+    let m: std.sys.EnvMap = std.sys.EnvMap.empty()
+    for pair: (str, str) in pairs {
+        m = try { m.set(pair.0.clone(), pair.1.clone())? } catch { _ => std.sys.EnvMap.empty() }
+    }
+    m
+}
+
+fn device_row(status: str, expires_at: i64, created_at: i64) -> DeviceCode {
+    DeviceCode { id: 1i64, user_id: -1i64, user_code: "ABCD-2345".clone(), client_name: "".clone(), client_ip: "".clone(), user_agent: "".clone(), status: status.clone(), last_polled_at: 0i64, expires_at: expires_at, created_at: created_at }
+}
+
 test "argon2id password hashing round-trips" {
     provide { std.sys.Random.Live } {
         let .Some(hash) = hash_password("correct horse battery staple") else {
@@ -1553,4 +1567,358 @@ test "flash base64 roundtrip incl unicode (flash parity)" {
     }
     assert b64_decode("!!!not-base64!!!".clone()) is .None
     assert b64_decode("aGVsbG8".clone()) == .Some("hello".clone())
+}
+
+test "config load defaults and validation (config parity)" {
+    provide { std.sys.Env.Fixed(test_env([])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(c) => {
+                assert c.port == 8082u16
+                assert c.bind_addr == http.LOOPBACK
+                assert c.db_path == "./data/app.db"
+                assert c.base_url == "http://localhost:8082"
+                assert c.env == "dev"
+                assert c.workers == 16u64
+                assert !c.bench_enabled && !c.trust_proxy && !c.enable_json_api
+                assert c.access_log == "on"
+                assert !c.is_prod()
+                assert c.started_at_ms > 0i64
+            }
+            .None => assert false,
+        }
+    }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "18080"), ("WORKERS", "4"), ("BIND_ADDR", "0.0.0.0"), ("APP_ENV", "prod"), ("BASE_URL", "https://example.com"), ("ENABLE_BENCH", "true"), ("TRUST_PROXY", "1"), ("ENABLE_JSON_API", "true"), ("ACCESS_LOG", "errors"), ("DB_PATH", "/tmp/fb-cfg.db")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(c) => {
+                assert c.port == 18080u16
+                assert c.bind_addr == 0u32
+                assert c.db_path == "/tmp/fb-cfg.db"
+                assert c.env == "prod" && c.is_prod()
+                assert c.workers == 4u64
+                assert c.bench_enabled && c.trust_proxy && c.enable_json_api
+                assert c.access_log == "errors"
+            }
+            .None => assert false,
+        }
+    }
+    // env_bool truthiness is exact: only "true"/"1" count.
+    provide { std.sys.Env.Fixed(test_env([("ENABLE_BENCH", "yes"), ("TRUST_PROXY", "0"), ("ENABLE_JSON_API", "TRUE")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(c) => assert !c.bench_enabled && !c.trust_proxy && !c.enable_json_api,
+            .None => assert false,
+        }
+    }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "abc")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "0")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "70000")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "99999999999999999999999")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("APP_ENV", "staging")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "x")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "0")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "2048")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "99999999999999999999999")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("BIND_ADDR", "192.168.1.1")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("ACCESS_LOG", "verbose")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("BASE_URL", "ftp://example.com")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("APP_ENV", "prod"), ("BASE_URL", "http://localhost:9000")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+}
+
+test "validate edges (validate edge_branches + helpers parity)" {
+    assert char_len("héllo") == 5u64
+    assert char_len("a😀b") == 3u64
+    assert char_len("") == 0u64
+    assert trim_str("\t hi \n") == "hi"
+    assert trim_str("   ") == ""
+    assert trim_str(" a b ") == "a b"
+    assert !required("  ")
+    assert required(" x ")
+    assert truncate_chars("héllo", 2u64) == "hé"
+    assert truncate_chars("abc", 0u64) == ""
+    assert truncate_chars("abc", 99u64) == "abc"
+    assert truncate_chars("", 5u64) == ""
+
+    assert !valid_email("a@t.")
+    assert !valid_email("a@.id")
+    assert valid_email("a@@t.id")
+    assert valid_email(" a@t.id ")
+    let long_email: str = "a@"
+    let k: u64 = 0u64
+    while k < 250u64 {
+        long_email.push("b")
+        k = k + 1u64
+    }
+    long_email.push(".id")
+    assert !valid_email(long_email.clone())
+
+    let ctrl19: str = ""
+    let j: u64 = 0u64
+    while j < 19u64 {
+        ctrl19.push_char(std.text.Char(1u32))
+        j = j + 1u64
+    }
+    assert !looks_like_binary(ctrl19.clone())
+    let ctrl20: str = ctrl19.clone()
+    ctrl20.push_char(std.text.Char(1u32))
+    assert looks_like_binary(ctrl20.clone())
+    let esc20: str = ""
+    let e: u64 = 0u64
+    while e < 20u64 {
+        esc20.push_char(std.text.Char(27u32))
+        e = e + 1u64
+    }
+    assert !looks_like_binary(esc20)
+    let repl20: str = ""
+    let r: u64 = 0u64
+    while r < 20u64 {
+        repl20.push_char(std.text.Char(65533u32))
+        r = r + 1u64
+    }
+    assert looks_like_binary(repl20)
+    assert !looks_like_binary("plain text, nothing to see here")
+
+    assert title_error(ctrl20.clone()) == "title appears to be binary data, not text"
+    let (terr, berr) = note_errors("ok".clone(), ctrl20.clone())
+    assert terr.len() == 0u64
+    assert berr == "body appears to be binary data, not text"
+
+    let (le1, lp1) = login_format_errors("a@t.id", "x")
+    assert le1.len() == 0u64 && lp1.len() == 0u64
+    assert valid_password("password123")
+    assert !valid_password("short")
+    assert valid_title("x")
+    assert !valid_title("  ")
+}
+
+test "util and token helpers (token_unique_and_matching parity)" {
+    assert ct_eq("abc", "abc")
+    assert !ct_eq("abc", "abd")
+    assert !ct_eq("abc", "abcd")
+    assert ct_eq("", "")
+    assert !ct_eq("", "a")
+    assert index_of_str("hello", "ll") == .Some(2u64)
+    assert index_of_str("hello", "z") is .None
+    assert index_of_str("hello", "") is .None
+    assert index_of_str("hi", "hello") is .None
+
+    let zb: Vec<u8> = zero_buf(4u64)
+    assert zb.len() == 4u64
+    assert zb[0u64] == 0u8 && zb[3u64] == 0u8
+    assert zero_buf(0u64).len() == 0u64
+    let zi: Vec<i64> = zero_i64_buf(3u64)
+    assert zi.len() == 3u64 && zi[2u64] == 0i64
+
+    let hello: Vec<u8> = Vec.new()
+    hello.push(104u8)
+    hello.push(101u8)
+    hello.push(108u8)
+    hello.push(108u8)
+    hello.push(111u8)
+    assert str_from_buf(hello.clone(), 3u64) == "hel"
+    assert str_from_buf(hello.clone(), 99u64) == "hello"
+    assert str_from_buf(hello, 0u64) == ""
+    let bad: Vec<u8> = Vec.new()
+    bad.push(255u8)
+    bad.push(254u8)
+    assert str_from_buf(bad, 2u64) == ""
+
+    provide { std.sys.Random.Live } {
+        let t1: Option<str> = gen_token()
+        let t2: Option<str> = gen_token()
+        match t1.clone() {
+            .Some(a) => {
+                assert a.len() == 64u64
+                match t2.clone() {
+                    .Some(b) => assert a != b,
+                    .None => assert false,
+                }
+            }
+            .None => assert false,
+        }
+    }
+    assert hash_token("same") == hash_token("same")
+    assert hash_token("a") != hash_token("b")
+    assert hash_token("").len() == 64u64
+    assert hash_token("").starts_with("e3b0c44298fc1c14")
+}
+
+test "password malformed stored hashes are rejected (password parity)" {
+    assert !verify_password("hunter2", "")
+    assert !verify_password("hunter2", "not a hash at all")
+    assert !verify_password("hunter2", "bcrypt$$v=19$$m=8,t=1,p=1$$00$$00")
+    assert !verify_password("hunter2", "argon2id$$v=19$$m=8,t=1,p=1$$00")
+    assert !verify_password("hunter2", "argon2id$$v=19$$m=abc,t=3,p=1$$00$$00")
+    assert !verify_password("hunter2", "argon2id$$v=19$$m=8$$00$$00")
+    assert !verify_password("hunter2", "argon2id$$v=19$$m=8,t=1,p=1$$zz$$00")
+    assert !verify_password("hunter2", "argon2id$$v=19$$m=0,t=1,p=1$$0011$$0011")
+    assert !verify_password("hunter2", "argon2id$$v=19$$m=8,t=1,p=1$$0011$$0011$$extra")
+    assert !verify_password("hunter2", "argon2id$$x=19$$m=8,t=1,p=1$$0011$$0011")
+}
+
+test "json extraction edges (json parity)" {
+    let ctl: str = ""
+    ctl.push_char(std.text.Char(1u32))
+    ctl.push_char(std.text.Char(31u32))
+    ctl.push_char(std.text.Char(11u32))
+    ctl.push_char(std.text.Char(8u32))
+    ctl.push_char(std.text.Char(12u32))
+    assert json_escape(ctl) == "\\u0001\\u001f\\u000b\\b\\f"
+
+    assert json_str_field("{\"t\" : \" spaced \"}".clone(), "t") == .Some(" spaced ".clone())
+    assert json_str_field("{\"t\":\"a\\nb\\t\\r\\\\\\/\"}".clone(), "t") == .Some("a\nb\t\r\\/".clone())
+    assert json_str_field("{\"t\":\"\\u0041\\u00e9\"}".clone(), "t") == .Some("Aé".clone())
+    assert json_str_field("{\"t\":\"\\ud83d\\ude00\"}".clone(), "t") == .Some("😀".clone())
+    let lone: str = ""
+    lone.push_char(std.text.Char(65533u32))
+    lone.push("X")
+    assert json_str_field("{\"t\":\"\\ud83dX\"}".clone(), "t") == .Some(lone)
+    assert json_str_field("{\"t\":\"bad \\x escape\"}".clone(), "t") is .None
+    assert json_str_field("{\"t\":\"unterminated}".clone(), "t") is .None
+    assert json_str_field("{\"t\":42}".clone(), "t") is .None
+    assert json_str_field("{\"t\":true}".clone(), "t") is .None
+    assert json_bool_field("{\"d\":\"0\"}".clone(), "d") == .Some(false)
+    assert json_bool_field("{\"d\":\"true\"}".clone(), "d") == .Some(true)
+    assert json_bool_field("{\"d\":\"yes\"}".clone(), "d") is .None
+    assert json_bool_field("{\"d\":1}".clone(), "d") is .None
+    assert json_bool_field("{\"d\":false}".clone(), "d") == .Some(false)
+    assert json_bool_field("{\"x\":true}".clone(), "d") is .None
+}
+
+test "uptime and date boundaries (fmt_uptime_boundaries parity)" {
+    assert fmt_uptime(-5i64) == "0s"
+    assert fmt_uptime(59i64) == "59s"
+    assert fmt_uptime(60i64) == "1m0s"
+    assert fmt_uptime(3599i64) == "59m59s"
+    assert fmt_uptime(3600i64) == "1h0m0s"
+    assert fmt_uptime(86400i64) == "24h0m0s"
+    assert fmt_uptime(90061i64) == "25h1m1s"
+    assert fmt_date_ms(-86400000i64) == ""
+    assert fmt_date_ms(1709164800000i64) == "2024-02-29"
+    assert fmt_date_ms(951782400000i64) == "2000-02-29"
+    assert fmt_date_ms(4107542400000i64) == "2100-03-01"
+}
+
+test "device helper edges (device parity)" {
+    assert normalize_user_code("a1b2c3d4") == "A1B2-C3D4"
+    assert normalize_user_code("") == ""
+    assert normalize_user_code("--------") == ""
+    assert normalize_user_code("abcd2345extra") == "ABCD-2345"
+
+    let ctrls: str = "a"
+    ctrls.push_char(std.text.Char(1u32))
+    ctrls.push("b")
+    ctrls.push_char(std.text.Char(127u32))
+    ctrls.push("c")
+    assert sanitize_client_name(ctrls.clone()) == "abc"
+    assert sanitize_token_name(ctrls.clone()) == "abc"
+    let long_name: str = ""
+    let k: u64 = 0u64
+    while k < 100u64 {
+        long_name.push("x")
+        k = k + 1u64
+    }
+    let sn1: str = sanitize_client_name(long_name.clone())
+    assert sn1.len() == 80u64
+    let sn2: str = sanitize_token_name(long_name)
+    assert sn2.len() == 80u64
+
+    let now: i64 = 100000000i64
+    assert ago_text(now, now) == "just now"
+    assert ago_text(now - 30000i64, now) == "just now"
+    assert ago_text(now - 60000i64, now) == "1 min ago"
+    assert ago_text(now - 3599000i64, now) == "59 min ago"
+    assert ago_text(now - 3600000i64, now) == "1 h ago"
+    assert ago_text(now + 5000i64, now) == "just now"
+
+    assert state_for(device_row("pending", now + 600000i64, now), now) == "pending"
+    assert state_for(device_row("approved", now + 600000i64, now), now) == "approved"
+    assert state_for(device_row("denied", now + 600000i64, now), now) == "denied"
+    assert state_for(device_row("consumed", now + 600000i64, now), now) == "invalid"
+    assert state_for(device_row("pending", now - 1i64, now), now) == "invalid"
+    assert state_for(device_row("pending", now, now), now) == "pending"
+
+    assert token_suffix_of("ab") == "ab"
+    assert token_suffix_of("abcd") == "abcd"
+    assert token_suffix_of("fondasi_xyz123") == "z123"
+
+    provide { std.sys.Random.Live } {
+        match gen_user_code() {
+            .Some(code) => {
+                assert code.len() == 9u64
+                assert code[4..5].clone() == "-"
+            }
+            .None => assert false,
+        }
+        match new_raw_token() {
+            .Some(raw) => {
+                assert raw.len() == 56u64
+                assert raw.starts_with("fondasi_")
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "display name and initial (display_user_fallback_initial parity)" {
+    assert display_name("Ada", "a@b.c") == "Ada"
+    assert display_name("", "a@b.c") == "a@b.c"
+    assert initial_of_text("") == "?"
+    assert initial_of_text("!!!") == "?"
+    assert initial_of_text("Ada") == "A"
+    assert initial_of_text("ada") == "A"
+    assert initial_of_text("!!!xray") == "X"
+    assert initial_of_text("9lives") == "9"
+    assert initial_of_text("  ada") == "A"
+    assert initial_of_text("émile") == "É"
+}
+
+test "safe next property (safe_next_property_never_escapes parity)" {
+    for evil: str in ["https://evil.com", "//evil.com", "///evil.com", "", "   ", "relative/path", "/has space", "/back\\slash"] {
+        assert safe_next(evil.clone()) == "/todos"
+    }
+    let with_tab: str = "/has"
+    with_tab.push_char(std.text.Char(9u32))
+    with_tab.push("tab")
+    assert safe_next(with_tab) == "/todos"
+    let with_del: str = "/a"
+    with_del.push_char(std.text.Char(127u32))
+    with_del.push("b")
+    assert safe_next(with_del) == "/todos"
+    assert safe_next("/todos") == "/todos"
+    assert safe_next("/") == "/"
+    assert safe_next("/admin") == "/admin"
+    assert safe_next("/todos?page=2&x=1") == "/todos?page=2&x=1"
+    assert safe_next("  /profile  ") == "/profile"
+    assert safe_next("/%5cevil") == "/%5cevil"
+
+    assert next_field("/admin") == "/admin"
+    assert next_field("/todos") == ""
+    assert next_field("//evil.com") == ""
+    assert login_redirect("/admin") == "/login?next=/admin"
+    assert login_redirect("/todos") == "/login"
+    assert login_redirect("//evil.com") == "/login"
+    assert login_redirect("/todos?page=2") == "/login?next=/todos?page=2"
+}
+
+test "cookie helper edges (cookies parity)" {
+    let dev: Config = test_cfg("/tmp/fondasi_blood_test_cookies.db")
+    let plain: str = cookie_header(dev.clone(), "n", "v", 60u64)
+    assert plain.contains("n=v")
+    assert plain.contains("Max-Age=60")
+    assert !plain.contains("Secure")
+    let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: "/tmp/fondasi_blood_test_cookies.db", base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+    let secured: str = cookie_header(prod_cfg.clone(), "n", "v", 60u64)
+    assert secured.contains("Secure")
+    let cleared: str = clear_cookie_header(dev.clone(), "n")
+    assert cleared.contains("n=;")
+    assert cleared.contains("Max-Age=0")
+    assert cookie_header(dev.clone(), "n", "a b", 60u64) == ""
+    let empty_val: str = cookie_header(dev.clone(), "n", "", 60u64)
+    assert empty_val.len() > 0u64
+
+    let resp: http.Response = http.Response.text(200u16, "x".clone())
+    let untouched: http.Response = with_cookie(resp, "")
+    assert header_or(untouched, "Set-Cookie") == ""
+    let resp2: http.Response = http.Response.text(200u16, "x".clone())
+    let set: http.Response = with_cookie(resp2, "a=b")
+    assert header_or(set, "Set-Cookie") == "a=b"
 }
