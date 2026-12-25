@@ -89,6 +89,15 @@ test "home, health and static assets respond" {
                 assert body_text(css).contains("--background")
                 assert body_text(css).contains("--primary")
                 assert body_text(css).contains(".dark")
+                assert body_text(css).contains(".account-dropdown")
+                assert body_text(css).contains(".toast-stack")
+                assert header_or(css, "Cache-Control").contains("no-cache")
+
+                let js: http.Response = http.call(http.Method.Get, "/static/app.js")
+                assert js.status == 200u16
+                assert body_text(js).contains("fondasiToast")
+                assert header_or(js, "Cache-Control").contains("no-cache")
+                assert body_text(js).contains("data-account-menu")
 
                 let favicon: http.Response = http.call(http.Method.Get, "/favicon.svg")
                 assert favicon.status == 200u16
@@ -146,6 +155,14 @@ test "register → todos CRUD → logout over HTTP" {
                 let list_body: str = body_text(list)
                 assert list_body.contains("Buy milk")
                 assert list_body.contains("as done")
+
+                // App shell: account dropdown + toast stack render.
+                assert list_body.contains("data-account-menu")
+                assert list_body.contains("account-toggle")
+                assert list_body.contains("Account: ada@example.com")
+                assert list_body.contains("menu-item-danger")
+                assert list_body.contains("id='toast-stack'")
+                assert list_body.contains("notifications-btn")
 
                 // Enhanced toggle returns just the fragment, marked done.
                 let tog: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")

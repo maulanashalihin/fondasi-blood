@@ -61,6 +61,8 @@ pub fn icon_svg(name: str) -> str {
         "menu" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M4 7h16M4 12h16M4 17h16'/></svg>",
         "x" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6 6 18'/></svg>",
         "logout" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'></path><polyline points='16 17 11 12 16 7'></polyline><line x1='21' x2='9' y1='12' y2='12'></line></svg>",
+        "chevron-down" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg>",
+        "bell" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'></path><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'></path></svg>",
         _ => "",
     }
 }
@@ -173,6 +175,40 @@ fn sb_link(mut b: html.Buffer, href: str, icon: str, label: str, active: bool) {
     b.close("a")
 }
 
+/// Sidebar-footer account dropdown (fondasi-rust _sidebar.html's
+/// x-data menu, vanilla): the trigger is the identity row, the menu
+/// carries the identity header + account actions. New account items
+/// (profile, settings) belong here — one home for them, never extra
+/// footer buttons. Behaviour lives in APP_JS ([data-account-menu]).
+fn account_menu(mut b: html.Buffer, user_email: str, csrf: str) {
+    let label: str = "Account: ${user_email.clone()}"
+    b.raw_trusted("<div class='account-menu' data-account-menu>")
+    b.open("button", [
+        ("type", "button"),
+        ("id", "account-toggle"),
+        ("class", "account-toggle"),
+        ("aria-haspopup", "menu"),
+        ("aria-expanded", "false"),
+        ("aria-label", label),
+    ])
+    b.open("span", [("class", "avatar"), ("aria-hidden", "true")])
+    b.text(initial_of(user_email.clone()))
+    b.close("span")
+    b.raw_trusted("<span class='sb-user-meta'><span class='sb-user-email'>")
+    b.text(user_email.clone())
+    b.raw_trusted("</span></span>")
+    b.raw_trusted("<span class='account-chevron'>")
+    b.raw_trusted(icon_svg("chevron-down"))
+    b.raw_trusted("</span>")
+    b.close("button")
+    b.raw_trusted("<div class='account-dropdown' role='menu' aria-label='Account' hidden>")
+    b.raw_trusted("<div class='account-head'><span class='account-email'>")
+    b.text(user_email.clone())
+    b.raw_trusted("</span></div>")
+    logout_form(mut b, csrf, "menu-item menu-item-danger", true)
+    b.raw_trusted("</div></div>")
+}
+
 fn sidebar_content(mut b: html.Buffer, user_email: str, csrf: str, active: str) {
     b.raw_trusted("<div class='sb-top'>")
     brand_lockup(mut b, 28u64, "brand-word")
@@ -183,20 +219,13 @@ fn sidebar_content(mut b: html.Buffer, user_email: str, csrf: str, active: str) 
     sb_link(mut b, "/todos", "check-square", "todos", active == "todos")
     b.raw_trusted("</nav>")
     b.raw_trusted("<div class='sb-footer'>")
-    b.raw_trusted("<div class='sb-user'>")
-    b.open("span", [("class", "avatar"), ("aria-hidden", "true")])
-    b.text(initial_of(user_email.clone()))
-    b.close("span")
-    b.raw_trusted("<span class='sb-user-meta'><span class='sb-user-email'>")
-    b.text(user_email)
-    b.raw_trusted("</span></span></div>")
-    logout_form(mut b, csrf, "sb-logout", true)
+    account_menu(mut b, user_email, csrf)
     b.raw_trusted("</div>")
 }
 
 /// Authed shell: fixed sidebar on desktop, drawer + sticky topbar on
-/// mobile (fondasi-rust's _sidebar/_drawer/_authed_header, simplified:
-/// no rail collapse or account dropdown yet).
+/// mobile (fondasi-rust's _sidebar/_drawer/_authed_header + toast
+/// stack; account dropdown included, rail collapse not ported).
 pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Option<str>, body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(title, csrf)
     b.raw_trusted("<body class='app-body'>")
@@ -205,7 +234,7 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
     sidebar_content(mut b, user_email.clone(), csrf, active.clone())
     b.raw_trusted("</aside>")
     b.raw_trusted("<div class='drawer-backdrop' id='drawer-backdrop' aria-hidden='true'></div>")
-    b.raw_trusted("<aside class='drawer' role='dialog' aria-modal='true' aria-label='Menu'>")
+    b.raw_trusted("<aside class='drawer' id='drawer' role='dialog' aria-modal='true' aria-label='Menu' aria-hidden='true' inert>")
     b.raw_trusted("<div class='drawer-head'>")
     brand_lockup(mut b, 28u64, "brand-word")
     b.open("button", [("type", "button"), ("id", "drawer-close"), ("class", "icon-btn"), ("aria-label", "close menu")])
@@ -229,7 +258,7 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
     b.raw_trusted("</aside>")
     b.raw_trusted("<div class='app-content'>")
     b.raw_trusted("<header class='topbar'><div class='topbar-inner'>")
-    b.open("button", [("type", "button"), ("id", "menu-toggle"), ("class", "icon-btn menu-btn"), ("aria-label", "open menu")])
+    b.open("button", [("type", "button"), ("id", "menu-toggle"), ("class", "icon-btn menu-btn"), ("aria-label", "open menu"), ("aria-expanded", "false"), ("aria-controls", "drawer")])
     b.raw_trusted(icon_svg("menu"))
     b.close("button")
     b.raw_trusted("<span class='topbar-brand'>")
@@ -239,12 +268,16 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
     if active == "todos" { b.text("todos") } else { b.text("home") }
     b.close("span")
     b.raw_trusted("<span class='topbar-spacer'></span>")
+    b.open("button", [("type", "button"), ("id", "notifications-btn"), ("class", "icon-btn"), ("aria-label", "Notifications")])
+    b.raw_trusted(icon_svg("bell"))
+    b.close("button")
     theme_toggle(mut b)
     b.raw_trusted("</div></header>")
     b.raw_trusted("<main id='main' class='main-inner'>")
     flash_banner(mut b, flash)
     b.html(body)
     b.raw_trusted("</main></div>")
+    b.raw_trusted("<div id='toast-stack' class='toast-stack' aria-label='Notifications'></div>")
     b.raw_trusted("</body></html>")
     b.finish()
 }

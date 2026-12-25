@@ -339,6 +339,48 @@ a.quick-card:hover { border-color: var(--border-strong); }
 }
 .sb-logout .icon { width: 1rem; height: 1rem; }
 .sb-logout:hover { background: color-mix(in oklch, var(--destructive) 10%, transparent); }
+/* Account dropdown (sidebar footer; behaviour in APP_JS) */
+.account-menu { position: relative; }
+.account-toggle {
+  display: flex; min-height: 44px; width: 100%; align-items: center; gap: 0.75rem;
+  border: 0; border-radius: 0.75rem; padding: 0.5rem 0.75rem;
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  transition: background-color 150ms var(--ease-out);
+}
+.account-toggle:hover { background: var(--muted); }
+.account-chevron {
+  display: inline-flex; flex-shrink: 0; color: var(--muted-foreground);
+  transition: transform 200ms var(--ease-out);
+}
+.account-toggle[aria-expanded="true"] .account-chevron { transform: rotate(180deg); }
+.account-dropdown {
+  position: absolute; bottom: calc(100% + 0.5rem); left: 0; z-index: 30;
+  width: 15rem; max-width: calc(100vw - 3rem);
+  overflow: hidden; border-radius: 1rem; border: 1px solid var(--border);
+  background: var(--popover); color: var(--popover-foreground);
+  padding: 0.5rem; box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.16);
+  transform-origin: bottom left; animation: account-in 150ms var(--ease-out);
+}
+@keyframes account-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+.account-head { padding: 0.375rem 0.75rem 0.25rem; }
+.account-email {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.875rem; font-weight: 600;
+}
+.menu-item {
+  display: flex; min-height: 44px; width: 100%; align-items: center; gap: 0.5rem;
+  border-radius: 0.5rem; padding: 0.5rem 0.75rem;
+  font-size: 0.875rem; font-weight: 500; font-family: inherit;
+  color: var(--foreground); background: transparent; border: 0; cursor: pointer;
+  transition: background-color 150ms var(--ease-out);
+}
+.menu-item .icon { width: 1rem; height: 1rem; }
+.menu-item:hover { background: var(--muted); }
+.menu-item-danger { color: var(--destructive); }
+.menu-item-danger:hover { background: color-mix(in oklch, var(--destructive) 10%, transparent); }
 .drawer-backdrop {
   position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 0.5);
   opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease-out);
@@ -372,6 +414,48 @@ html.sb-open body { overflow: hidden; }
   .menu-btn, .topbar-brand { display: none; }
 }
 .topbar-spacer { flex: 1; }
+/* Toast stack (client feedback; API window.fondasiToast in APP_JS) */
+.toast-stack {
+  position: fixed; right: 1rem; bottom: 1rem; z-index: 100;
+  display: flex; flex-direction: column; gap: 0.5rem;
+  width: min(22rem, calc(100vw - 2rem)); pointer-events: none;
+}
+.toast {
+  pointer-events: auto; position: relative;
+  display: flex; align-items: flex-start; gap: 0.75rem;
+  overflow: hidden; border-radius: 1rem; border: 1px solid var(--border);
+  background: var(--card); color: var(--card-foreground);
+  padding: 0.75rem; box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.16);
+  animation: toast-in 200ms var(--ease-out);
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.toast-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 1.75rem; height: 1.75rem; flex-shrink: 0; margin-top: 0.125rem;
+  border-radius: 999px; background: color-mix(in oklch, var(--foreground) 6%, transparent);
+}
+.toast-icon svg { width: 1rem; height: 1rem; }
+.toast-success { color: var(--success); }
+.toast-error { color: var(--destructive); }
+.toast-info { color: var(--primary); }
+.toast-spin { animation: toast-spin 1s linear infinite; }
+@keyframes toast-spin { to { transform: rotate(360deg); } }
+.toast-body { flex: 1; min-width: 0; }
+.toast-title { margin: 0; font-size: 0.875rem; font-weight: 500; line-height: 1.25rem; }
+.toast-desc { margin: 0.125rem 0 0; font-size: 0.75rem; line-height: 1rem; color: var(--muted-foreground); }
+.toast-close {
+  display: grid; place-items: center; min-width: 44px; min-height: 44px;
+  flex-shrink: 0; margin: -0.5rem -0.25rem -0.5rem 0;
+  border-radius: 999px; border: 0; background: transparent;
+  color: var(--muted-foreground); font-size: 1.125rem; line-height: 1; cursor: pointer;
+}
+.toast-close:hover { background: color-mix(in oklch, var(--foreground) 6%, transparent); }
+@media (prefers-reduced-motion: reduce) {
+  .account-dropdown, .toast { animation: none; }
+}
 .main-inner { margin: 0 auto; width: 100%; max-width: 48rem; padding: 1.5rem 1rem 3rem; }
 @media (min-width: 640px) { .main-inner { padding-inline: 1.5rem; } }
 .page-section { margin-top: 0.5rem; }
@@ -596,29 +680,168 @@ pub const APP_JS: str = r#"
 
   // Mobile drawer (app shell): the menu button opens it, the backdrop,
   // the close button, or Escape closes it. Desktop sidebar is plain
-  // CSS and never carries the sb-open class effect.
+  // CSS and never carries the sb-open class effect. While closed the
+  // drawer is inert + aria-hidden (markup ships it that way) so its
+  // links leave the tab order; closing returns focus to the trigger.
+  var menuBtn = document.getElementById("menu-toggle");
+  var drawer = document.getElementById("drawer");
+  var drawerClose = document.getElementById("drawer-close");
+  var backdrop = document.getElementById("drawer-backdrop");
   function setDrawer(open) {
-    document.documentElement.classList.toggle("sb-open", open);
+    if (root.classList.contains("sb-open") === open) return;
+    root.classList.toggle("sb-open", open);
+    if (menuBtn) { menuBtn.setAttribute("aria-expanded", open ? "true" : "false"); }
+    if (drawer) {
+      if (open) {
+        drawer.removeAttribute("inert");
+        drawer.removeAttribute("aria-hidden");
+      } else {
+        drawer.setAttribute("inert", "");
+        drawer.setAttribute("aria-hidden", "true");
+      }
+    }
     if (open) {
-      var closeBtn = document.getElementById("drawer-close");
-      if (closeBtn) { closeBtn.focus(); }
+      if (drawerClose) { drawerClose.focus(); }
+    } else if (menuBtn) {
+      menuBtn.focus();
     }
   }
-  var menuBtn = document.getElementById("menu-toggle");
   if (menuBtn) {
     menuBtn.addEventListener("click", function () { setDrawer(true); });
   }
-  var drawerClose = document.getElementById("drawer-close");
   if (drawerClose) {
     drawerClose.addEventListener("click", function () { setDrawer(false); });
   }
-  var backdrop = document.getElementById("drawer-backdrop");
   if (backdrop) {
     backdrop.addEventListener("click", function () { setDrawer(false); });
   }
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape") { setDrawer(false); }
   });
+
+  // Account dropdown (sidebar footer): the identity row toggles the
+  // menu; an outside click closes it, Escape closes it and returns
+  // focus to the trigger. Markup: account_menu() in
+  // templates/layout.blood — new account items go there.
+  var accountMenus = document.querySelectorAll("[data-account-menu]");
+  for (var a = 0; a < accountMenus.length; a++) {
+    (function (menu) {
+      var toggleBtn = menu.querySelector(".account-toggle");
+      var dropdown = menu.querySelector(".account-dropdown");
+      if (!toggleBtn || !dropdown) return;
+      function setOpen(open) {
+        dropdown.hidden = !open;
+        toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      toggleBtn.addEventListener("click", function () { setOpen(dropdown.hidden); });
+      document.addEventListener("click", function (ev) {
+        if (!dropdown.hidden && !menu.contains(ev.target)) { setOpen(false); }
+      });
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape" && !dropdown.hidden) {
+          setOpen(false);
+          toggleBtn.focus();
+        }
+      });
+    })(accountMenus[a]);
+  }
+
+  // Toasts (app shell): client-side feedback with the same semantics
+  // as fondasi-rust's Alpine pushToast — 4200ms default auto-dismiss,
+  // at most 5 stacked, hovering/focusing pauses the countdown, and
+  // pushing an existing id updates that toast. Server feedback stays
+  // the flash banner; this is for things that happen without a
+  // navigation. API: fondasiToast({ kind, title, description }) with
+  // kind "success" | "error" | "info" | "loading" (default "info"),
+  // optional duration in ms. Returns the toast id.
+  var toastStack = document.getElementById("toast-stack");
+  var toastSeq = 0;
+  var toastIcons = {
+    success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    error: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>',
+    loading: '<svg class="toast-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" opacity="0.25"/><path d="M21 12a9 9 0 0 0-9-9"/></svg>'
+  };
+  function dismissToastEl(el) {
+    if (!el) return;
+    if (el._timer) { clearTimeout(el._timer); el._timer = null; }
+    el.remove();
+  }
+  function scheduleToast(el) {
+    var duration = el._duration || 4200;
+    el._remaining = duration;
+    el._startedAt = Date.now();
+    el._paused = false;
+    el._timer = setTimeout(function () { dismissToastEl(el); }, duration);
+  }
+  function pauseToastEl(el) {
+    if (!el._paused && el._timer) {
+      el._remaining = Math.max(0, el._remaining - (Date.now() - el._startedAt));
+      clearTimeout(el._timer);
+      el._timer = null;
+      el._paused = true;
+    }
+  }
+  function resumeToastEl(el) {
+    if (el._paused) {
+      el._paused = false;
+      el._startedAt = Date.now();
+      el._timer = setTimeout(function () { dismissToastEl(el); }, el._remaining);
+    }
+  }
+  function pushToast(input) {
+    if (!toastStack || !input) return "";
+    var kind = input.kind || "info";
+    var id = input.id || "toast-" + ++toastSeq;
+    var existing = toastStack.querySelector('[data-toast-id="' + id + '"]');
+    if (existing) { dismissToastEl(existing); }
+    var el = document.createElement("div");
+    el.className = "toast";
+    el.setAttribute("data-toast-id", id);
+    el.setAttribute("role", kind === "error" ? "alert" : "status");
+    el._duration = input.duration;
+    var icon = document.createElement("span");
+    icon.className = "toast-icon " + (kind === "success" ? "toast-success" : kind === "error" ? "toast-error" : "toast-info");
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = toastIcons[kind] || toastIcons.info;
+    el.appendChild(icon);
+    var body = document.createElement("div");
+    body.className = "toast-body";
+    var title = document.createElement("p");
+    title.className = "toast-title";
+    title.textContent = input.title || "";
+    body.appendChild(title);
+    if (input.description) {
+      var desc = document.createElement("p");
+      desc.className = "toast-desc";
+      desc.textContent = input.description;
+      body.appendChild(desc);
+    }
+    el.appendChild(body);
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "toast-close";
+    close.setAttribute("aria-label", "Dismiss toast");
+    close.textContent = "×";
+    close.addEventListener("click", function () { dismissToastEl(el); });
+    el.appendChild(close);
+    el.addEventListener("mouseenter", function () { pauseToastEl(el); });
+    el.addEventListener("mouseleave", function () { resumeToastEl(el); });
+    el.addEventListener("focusin", function () { pauseToastEl(el); });
+    el.addEventListener("focusout", function () { resumeToastEl(el); });
+    toastStack.appendChild(el);
+    while (toastStack.children.length > 5) { dismissToastEl(toastStack.firstElementChild); }
+    scheduleToast(el);
+    return id;
+  }
+  window.fondasiToast = pushToast;
+
+  var notificationsBtn = document.getElementById("notifications-btn");
+  if (notificationsBtn) {
+    notificationsBtn.addEventListener("click", function () {
+      pushToast({ kind: "info", title: "No new notifications", description: "You're all caught up." });
+    });
+  }
 
   // Progressive enhancement: forms marked data-enhance submit via fetch
   // with the HX-Request header, and the returned #todo-list fragment

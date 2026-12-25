@@ -38,10 +38,15 @@ pub fn healthz_route(cfg: Config) -> http.Response needs { Shim } fails { DbErro
     }
 }
 
+/// Asset routes send `Cache-Control: no-cache`: the URLs are
+/// unversioned (consts compiled into the binary), so browsers/CDNs
+/// must revalidate every load — otherwise a deploy's new CSS/JS sits
+/// behind stale cache (Cloudflare's default edge TTL for .css/.js is
+/// 4 hours) and new HTML renders with the old assets.
 pub fn css_route() -> http.Response {
-    http.Response.text(200u16, APP_CSS.clone()).with_content_type("text/css; charset=utf-8")
+    http.Response.text(200u16, APP_CSS.clone()).with_content_type("text/css; charset=utf-8").with_added_header("Cache-Control", "no-cache")
 }
 
 pub fn js_route() -> http.Response {
-    http.Response.text(200u16, APP_JS.clone()).with_content_type("application/javascript; charset=utf-8")
+    http.Response.text(200u16, APP_JS.clone()).with_content_type("application/javascript; charset=utf-8").with_added_header("Cache-Control", "no-cache")
 }
