@@ -197,6 +197,20 @@ code structurally consistent.
   the `src/app_tests.blood` pattern (register → act → assert on status,
   headers, and body via `http.call` on `FondasiAppTest` + a temp-file
   DB through the Shim, with `writer_actor` forked in a `scope`).
+- CI is Linux-only (`.github/workflows/ci.yml`): CSS drift ->
+  `blood check` -> `blood test` -> coverage upload. Codecov shows
+  *reachability* coverage from `scripts/coverage_lcov.py` (Blood has
+  no coverage instrumentation — never quote the percentage as
+  instrumented line coverage; the script docstring defines the
+  metric, and `codecov.yml` ignores `src/main.blood` like
+  fondasi-rust ignores `src/main.rs`). Run it locally with
+  `./scripts/dev.sh coverage`.
+- Clock: `now_ms()` is **monotonic ms since boot, not epoch**
+  (verified macOS + Linux). Safe for TTLs/intervals/ordering; never
+  compare it against epoch timestamps, never treat a 0 sentinel as
+  "long ago" without an explicit `== 0` arm (the hourly token-touch
+  gate broke exactly this way on fresh-booted Linux CI runners), and
+  never feed it to calendar formatting (`fmt_date_ms` guards this).
 - Toolchain: Blood **v0.0.23+** (`scripts/dev.sh` prefers
   `~/.blood/toolchains/v0.0.23` when present). Tests run against a
   temp-file DB per test (unique path + `reset_db` DROP) — the Shim

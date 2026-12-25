@@ -12,6 +12,7 @@
 #   ./scripts/dev.sh smoke        exercise anon home → register → nav → login-redirect → todos (server must be up)
 #   ./scripts/dev.sh url          print the dev URL (honours .env/PORT)
 #   ./scripts/dev.sh check|test   blood check / blood test
+#   ./scripts/dev.sh coverage     reachability-coverage lcov (same report CI uploads to Codecov)
 #   ./scripts/dev.sh build        release binary -> .fondasi-blood/app
 #   ./scripts/dev.sh css          regenerate src/generated_css.blood (needs bun)
 #
@@ -260,6 +261,7 @@ case "${1:-}" in
         ;;
     check) fetch_deps; blood check ;;
     test) fetch_deps; blood test ;;
+    coverage) python3 scripts/coverage_lcov.py lcov.info ;;
     build) build_bin ;;
     css)
         # Tailwind v4 compile (web/assets/input.css, beUI tokens) into the
@@ -274,7 +276,7 @@ case "${1:-}" in
         python3 scripts/gen_css_blood.py "$STATE/app.css" src/generated_css.blood
         ;;
     *)
-        echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|guard|smoke|url|check|test|build|css" >&2
+        echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|guard|smoke|url|check|test|coverage|build|css" >&2
         exit 2
         ;;
 esac

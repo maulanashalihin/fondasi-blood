@@ -9,3 +9,5 @@ data/
 .fondasi-blood/
 fondasi-blood
 blood-*-bin
+lcov.info
+coverage-reachability.info

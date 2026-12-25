@@ -5,6 +5,7 @@
 # fondasi-blood
 
 [![CI](https://github.com/maulanashalihin/fondasi-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/maulanashalihin/fondasi-blood/actions)
+[![Coverage](https://codecov.io/gh/maulanashalihin/fondasi-blood/graph/badge.svg)](https://codecov.io/gh/maulanashalihin/fondasi-blood)
 [![Blood](https://img.shields.io/badge/blood-0.0.23%2B-red)](https://blood-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-3.50.4-003B57?logo=sqlite)](https://www.sqlite.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
@@ -266,7 +267,11 @@ Everything below works out of the box and is covered by tests:
   dispatch with production, real group-commit writer forked in-test):
   password round-trip, legacy-cost hash verification,
   home/health/healthz/static, register→CRUD→logout, wrong-password
-  login. CI runs `blood check` + `blood test` on every push.
+  login. Linux CI runs CSS-drift + `blood check` + `blood test` on
+  every push, plus a Codecov report: Blood has no coverage
+  instrumentation, so the badge shows reachability coverage (does the
+  suite exercise each function at all — see
+  `scripts/coverage_lcov.py`), not instrumented line execution.
 
 Not in v1 (deliberate scope): password reset/email, roles/admin,
 OAuth, file uploads, JSON API, Docker, or PostgreSQL variant — see
@@ -442,7 +447,9 @@ load `.env` (`set -a; . ./.env; set +a`), run `./fondasi-blood`.
 ./scripts/dev.sh test    # blood test — http.call E2E over temp-file DBs
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same two on every push.
+CI (`.github/workflows/ci.yml`, Linux only) runs the same two plus a
+CSS-drift check and uploads reachability coverage to Codecov
+(`./scripts/dev.sh coverage` prints the same report locally).
 
 ### adding a feature
 

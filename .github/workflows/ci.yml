@@ -1,30 +1,61 @@
 name: CI
 
+# fondasi-blood CI — Linux only, on purpose.
+#
+# Deploys are Linux (systemd unit + Cloudflare Origin Rule straight to
+# this binary's port), so CI gates exactly that target. Local macOS dev
+# runs the same commands through scripts/dev.sh. Each step has one job:
+#
+#   1. CSS drift   — the committed generated stylesheet must match a
+#                    fresh compile of input.css + templates (bun).
+#   2. Typecheck   — `blood check`: checker + ownership errors fail.
+#   3. Tests       — `blood test`: real handlers over temp-file SQLite
+#                    via http.call (64 blocks, incl. Linux-only regressions).
+#   4. Coverage    — Blood 0.0.23 has no coverage instrumentation, so
+#                    scripts/coverage_lcov.py emits a reachability-coverage
+#                    lcov (see its docstring for the exact metric) and we
+#                    upload it to Codecov, mirroring fondasi-rust's
+#                    llvm-cov -> Codecov flow. Upload is best-effort
+#                    (fail_ci_if_error: false); steps 1-3 are the gate.
+
 on:
   push:
   pull_request:
 
 jobs:
   check-test:
+    name: linux (check + test + coverage)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Codecov OIDC upload (no stored token required)
     steps:
-      - uses: actions/checkout@v4
-      - name: Install Clang
+      - uses: actions/checkout@v7
+      - name: Install Clang (Blood native test/build lane)
         run: sudo apt-get update && sudo apt-get install -y clang
-      - name: Install Blood (pinned — package.lock refs v0.0.23)
+      - name: Install Blood 0.0.23 (pinned — package.lock refs tags/v0.0.23)
         run: |
-          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          curl -fsSL --retry 5 --retry-delay 3 -o install.sh https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
           sh install.sh --version 0.0.23
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - name: Fetch dependencies
+      - name: Fetch dependencies (blood pkg fetch)
         run: blood pkg fetch
-      - name: Install Bun (CSS build)
+      - name: Install Bun (CSS build only)
         uses: oven-sh/setup-bun@v2
       - name: CSS drift check (regenerating must not change the committed stylesheet)
         run: |
           ./scripts/dev.sh css
           git diff --exit-code -- src/generated_css.blood
-      - name: Check
+      - name: Typecheck (blood check)
         run: blood check
-      - name: Test
+      - name: Tests (blood test)
         run: blood test
+      - name: Coverage report (reachability lcov, see scripts/coverage_lcov.py)
+        run: python3 scripts/coverage_lcov.py lcov.info
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          use_oidc: true
+          fail_ci_if_error: false
