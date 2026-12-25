@@ -1245,3 +1245,316 @@ test "session expiry enforced and boot purge sweeps (purge parity)" {
         }
     }
 }
+
+test "db users lifecycle (db::users parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_users.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u1: Option<User> = create_user_via(wsink, "one@t.id", "hash1", "One", now_ms())
+            assert u1 is .Some(_)
+            let u2: Option<User> = create_user_via(wsink, "two@t.id", "hash2", "", now_ms())
+            assert u2 is .Some(_)
+            // Writer replies only after COMMIT: reads see the rows at once.
+            let found: Option<User> = try { find_user_by_email(db_path, "one@t.id")? } catch { _ => .None }
+            match found {
+                .Some(u) => {
+                    assert u.name == "One"
+                    assert u.role == "user"
+                    assert u.email_verified_at == 0i64
+                    assert display_name(u.name.clone(), u.email.clone()) == "One"
+                }
+                .None => assert false,
+            }
+            let total: u64 = try { count_all_users(db_path)? } catch { _ => 0u64 }
+            assert total == 2u64
+
+            let recent: Vec<User> = try { list_recent_users(db_path, 100i64)? } catch { _ => Vec.new() }
+            assert recent.len() == 2u64
+            assert recent[0u64].email == "two@t.id"
+            assert recent[1u64].email == "one@t.id"
+            assert recent[0u64].pass_hash.len() == 0u64
+
+            let uid: i64 = match found {
+                .Some(u) => u.id,
+                .None => 0i64,
+            }
+            assert update_user_name_via(wsink, uid, "Uno")
+            let renamed: Option<User> = try { find_user_by_email(db_path, "one@t.id")? } catch { _ => .None }
+            match renamed {
+                .Some(u) => assert u.name == "Uno",
+                .None => assert false,
+            }
+            assert !update_user_name_via(wsink, 9999i64, "Ghost")
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "db sessions lifecycle and expiry (db::sessions parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_sessions.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u: Option<User> = create_user_via(wsink, "sess@t.id", "hash", "", now_ms())
+            assert u is .Some(_)
+            let now: i64 = now_ms()
+            assert create_session_via(wsink, "hash-live", 1i64, now, now + 3600000i64)
+            assert create_session_via(wsink, "hash-other", 1i64, now, now + 3600000i64)
+            assert create_session_via(wsink, "hash-dead", 1i64, now, now - 1000i64)
+
+            let live: Option<User> = try { find_user_by_session(db_path, "hash-live")? } catch { _ => .None }
+            assert live is .Some(_)
+            let dead: Option<User> = try { find_user_by_session(db_path, "hash-dead")? } catch { _ => .None }
+            assert dead is .None
+
+            assert delete_other_sessions_via(wsink, 1i64, "hash-live")
+            let kept: Option<User> = try { find_user_by_session(db_path, "hash-live")? } catch { _ => .None }
+            assert kept is .Some(_)
+            let gone: Option<User> = try { find_user_by_session(db_path, "hash-other")? } catch { _ => .None }
+            assert gone is .None
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "db todos title update and owner scoping (db::todos parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_todos.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let owner: Option<User> = create_user_via(wsink, "owner@t.id", "h", "", now_ms())
+            assert owner is .Some(_)
+            let made: Option<Todo> = create_todo_via(wsink, "first title", 1i64, now_ms())
+            assert made is .Some(_)
+            let tid: i64 = match made {
+                .Some(t) => t.id,
+                .None => 0i64,
+            }
+            assert set_todo_title_via(wsink, tid, 1i64, "edited title")
+            let found: Option<Todo> = try { find_todo(db_path, tid, 1i64)? } catch { _ => .None }
+            match found {
+                .Some(t) => assert t.title == "edited title",
+                .None => assert false,
+            }
+            // Another owner's row is invisible (404 by construction).
+            let alien: Option<Todo> = try { find_todo(db_path, tid, 2i64)? } catch { _ => .None }
+            assert alien is .None
+            assert !set_todo_title_via(wsink, tid, 2i64, "hijacked")
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "db notes crud (db::notes parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_notes.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let owner: Option<User> = create_user_via(wsink, "owner@t.id", "h", "", now_ms())
+            assert owner is .Some(_)
+            let made: Option<Note> = create_note_via(wsink, "title one", "body one", 1i64, now_ms())
+            assert made is .Some(_)
+            let nid: i64 = match made.clone() {
+                .Some(n) => n.id,
+                .None => 0i64,
+            }
+            let made2: Option<Note> = create_note_via(wsink, "title two", "", 1i64, now_ms())
+            assert made2 is .Some(_)
+
+            let total: u64 = try { count_notes(db_path, 1i64)? } catch { _ => 0u64 }
+            assert total == 2u64
+
+            let page: Vec<Note> = try { list_notes_page(db_path, 1i64, 10i64, 0i64)? } catch { _ => Vec.new() }
+            assert page.len() == 2u64
+            assert page[0u64].title == "title two"
+
+            assert update_note_via(wsink, nid, 1i64, "title one!", "body edited")
+            let found: Option<Note> = try { find_note(db_path, nid, 1i64)? } catch { _ => .None }
+            match found {
+                .Some(n) => assert n.title == "title one!" && n.body == "body edited",
+                .None => assert false,
+            }
+            let alien: Option<Note> = try { find_note(db_path, nid, 2i64)? } catch { _ => .None }
+            assert alien is .None
+
+            assert delete_note_via(wsink, nid, 1i64)
+            let gone: Option<Note> = try { find_note(db_path, nid, 1i64)? } catch { _ => .None }
+            assert gone is .None
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "db tokens lifecycle (db::tokens parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_tokens.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u1: Option<User> = create_user_via(wsink, "tok@t.id", "h", "", now_ms())
+            assert u1 is .Some(_)
+            let u2: Option<User> = create_user_via(wsink, "tok2@t.id", "h", "", now_ms())
+            assert u2 is .Some(_)
+
+            let tid: Option<i64> = create_api_token_via(wsink, 1i64, "OpenCode laptop", "hash1", "wxyz", 1700000000000i64)
+            assert tid is .Some(_)
+
+            let found: Option<ApiToken> = try { find_token_by_hash(db_path, "hash1")? } catch { _ => .None }
+            match found.clone() {
+                .Some(t) => {
+                    assert t.user_id == 1i64 && t.name == "OpenCode laptop" && t.suffix == "wxyz"
+                    assert t.last_used_at == 0i64
+                    assert token_last_used_text(t.clone()) == ""
+                }
+                .None => assert false,
+            }
+            let tok_id: i64 = match found {
+                .Some(t) => t.id,
+                .None => 0i64,
+            }
+            assert touch_api_token_via(wsink, tok_id, 1700000000000i64)
+            let touched: Option<ApiToken> = try { find_token_by_hash(db_path, "hash1")? } catch { _ => .None }
+            match touched {
+                .Some(t) => assert token_last_used_text(t.clone()) == "2023-11-14",
+                .None => assert false,
+            }
+
+            let mine: Vec<ApiToken> = try { list_tokens(db_path, 1i64)? } catch { _ => Vec.new() }
+            assert mine.len() == 1u64
+
+            // Not revokable by another user; missing rows report false.
+            assert !revoke_api_token_via(wsink, tok_id, 2i64, now_ms())
+            assert revoke_api_token_via(wsink, tok_id, 1i64, now_ms())
+            assert !revoke_api_token_via(wsink, tok_id, 1i64, now_ms())
+            let gone: Option<ApiToken> = try { find_token_by_hash(db_path, "hash1")? } catch { _ => .None }
+            assert gone is .None
+            let empty: Vec<ApiToken> = try { list_tokens(db_path, 1i64)? } catch { _ => Vec.new() }
+            assert empty.len() == 0u64
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "db device transitions (db::device parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_devices.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u: Option<User> = create_user_via(wsink, "devdb@t.id", "h", "", now_ms())
+            assert u is .Some(_)
+            let now: i64 = now_ms()
+            assert create_device_code_via(wsink, "dhash1", "ABCD-2345", "client", "1.2.3.4", "ua", now + 600000i64, now)
+            assert !create_device_code_via(wsink, "dhash1", "WXYZ-2345", "client", "", "", now + 600000i64, now)
+
+            let by_hash: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash1")? } catch { _ => .None }
+            let did: i64 = match by_hash.clone() {
+                .Some(d) => {
+                    assert d.user_code == "ABCD-2345" && d.status == "pending" && d.user_id == -1i64
+                    d.id
+                }
+                .None => 0i64,
+            }
+            assert did > 0i64
+            let by_code: Option<DeviceCode> = try { find_device_by_user_code(db_path, "ABCD-2345")? } catch { _ => .None }
+            assert by_code is .Some(_)
+
+            // Compound approve mints the token and parks the key.
+            assert approve_device_mint_via(wsink, did, 1i64, "client", "tokhash", "wxyz", "fondasi_rawkey123", now, now)
+            assert !approve_device_mint_via(wsink, did, 1i64, "client", "tokhash2", "wxyz", "fondasi_rawkey123", now, now)
+            let approved: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash1")? } catch { _ => .None }
+            match approved {
+                .Some(d) => assert d.status == "approved" && d.user_id == 1i64,
+                .None => assert false,
+            }
+            let tok: Option<ApiToken> = try { find_token_by_hash(db_path, "tokhash")? } catch { _ => .None }
+            assert tok is .Some(_)
+
+            // Consume hands the parked key to exactly one poll.
+            let key1: Option<str> = consume_device_key_via(wsink, did)
+            assert key1 == .Some("fondasi_rawkey123".clone())
+            let key2: Option<str> = consume_device_key_via(wsink, did)
+            assert key2 is .None
+            let consumed: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash1")? } catch { _ => .None }
+            match consumed {
+                .Some(d) => assert d.status == "consumed",
+                .None => assert false,
+            }
+
+            // Deny path + purge of expired rows.
+            assert create_device_code_via(wsink, "dhash2", "EFGH-2345", "client2", "", "", now + 600000i64, now)
+            let by_hash2: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash2")? } catch { _ => .None }
+            let did2: i64 = match by_hash2 {
+                .Some(d) => d.id,
+                .None => 0i64,
+            }
+            assert deny_device_via(wsink, did2)
+            assert !deny_device_via(wsink, did2)
+            let _ = Shim.exec(db_path, "UPDATE device_codes SET expires_at = 1 WHERE id = ${did2}")
+            assert purge_devices_via(wsink, now)
+            let purged: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash2")? } catch { _ => .None }
+            assert purged is .None
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "flash base64 roundtrip incl unicode (flash parity)" {
+    let msg: str = "héllo — wörld ✓ done"
+    let encoded: str = b64_encode("success|${msg}")
+    assert !encoded.contains(" ")
+    assert !encoded.contains("|")
+    match b64_decode(encoded.clone()) {
+        .Some(text) => assert text == "success|${msg}",
+        .None => assert false,
+    }
+    assert b64_decode("!!!not-base64!!!".clone()) is .None
+    assert b64_decode("aGVsbG8".clone()) == .Some("hello".clone())
+}
