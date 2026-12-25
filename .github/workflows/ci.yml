@@ -18,6 +18,12 @@ jobs:
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Fetch dependencies
         run: blood pkg fetch
+      - name: Install Bun (CSS build)
+        uses: oven-sh/setup-bun@v2
+      - name: CSS drift check (regenerating must not change the committed stylesheet)
+        run: |
+          ./scripts/dev.sh css
+          git diff --exit-code -- src/generated_css.blood
       - name: Check
         run: blood check
       - name: Test

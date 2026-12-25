@@ -93,8 +93,8 @@ test "home, health and static assets respond" {
                 assert body_text(css).contains("--background")
                 assert body_text(css).contains("--primary")
                 assert body_text(css).contains(".dark")
-                assert body_text(css).contains(".account-dropdown")
-                assert body_text(css).contains(".toast-stack")
+                assert body_text(css).contains(".beui-sidebar-link")
+                assert body_text(css).contains(".beui-toast-in")
                 assert header_or(css, "Cache-Control").contains("immutable")
 
                 let js: http.Response = http.call(http.Method.Get, asset_path("app", "js", APP_JS))
@@ -172,7 +172,7 @@ test "register → todos CRUD → logout over HTTP" {
                 assert list_body.contains("open: false")
                 assert list_body.contains("account-toggle")
                 assert list_body.contains("Account: ada@example.com")
-                assert list_body.contains("menu-item-danger")
+                assert list_body.contains("bottom-full")
                 assert list_body.contains("x-for=\"toast in toasts\"")
                 assert list_body.contains("notifications-btn")
 
@@ -180,7 +180,7 @@ test "register → todos CRUD → logout over HTTP" {
                 let tog: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
                 assert tog.status == 200u16
                 let tog_body: str = body_text(tog)
-                assert tog_body.contains("is-done")
+                assert tog_body.contains("aria-pressed=\"true\"")
                 assert tog_body.contains("as not done")
                 assert !tog_body.contains("<!doctype")
 

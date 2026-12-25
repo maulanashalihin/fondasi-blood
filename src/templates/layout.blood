@@ -4,7 +4,9 @@
 ///   auth   — no header, centered card, corner theme toggle (login/register)
 ///   app    — authed sidebar shell (desktop sidebar, mobile drawer)
 /// Pages render through exactly one of them; nav stays auth-aware
-/// and flash/CSRF meta survive every swap.
+/// and flash/CSRF meta survive every swap. Styling is Tailwind v4
+/// utilities over the beUI token layer (web/assets/input.css), ported
+/// class-for-class from fondasi-rust's templates.
 namespace fondasi_blood
 
 fn head_block(title: str, csrf: str) -> html.Buffer {
@@ -44,56 +46,61 @@ fn head_block(title: str, csrf: str) -> html.Buffer {
 /// The fondasi brand mark (fondasi-rust _brand_mark.html artwork):
 /// fixed dark tile in both modes, white F, Blood-red slab (Rust uses
 /// orange #F46623; Blood's slab is red #FF0000, matching FAVICON_SVG).
-pub fn brand_mark_svg(size: u64) -> str {
-    "<svg class='brand-mark' width='${size}' height='${size}' viewBox='0 0 32 32' aria-hidden='true'><rect width='32' height='32' rx='8' fill='#171717' stroke='var(--border-strong)' stroke-width='1'></rect><path d='M12.8 20V8h9.7' fill='none' stroke='#FAFAFA' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'></path><path d='M12.8 13.6h7.4' fill='none' stroke='#FAFAFA' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'></path><path d='M8.6 25.2h14.8' fill='none' stroke='#FF0000' stroke-width='3.2' stroke-linecap='round'></path></svg>"
+/// `cls` carries the sizing utility (h-7 w-7 in chrome, em-sized in
+/// the hero headline).
+pub fn brand_mark_svg(cls: str) -> str {
+    "<svg class='${cls}' viewBox='0 0 32 32' aria-hidden='true'><rect width='32' height='32' rx='8' fill='#171717' stroke='var(--border-strong)' stroke-width='1'></rect><path d='M12.8 20V8h9.7' fill='none' stroke='#FAFAFA' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'></path><path d='M12.8 13.6h7.4' fill='none' stroke='#FAFAFA' stroke-width='4.5' stroke-linecap='round' stroke-linejoin='round'></path><path d='M8.6 25.2h14.8' fill='none' stroke='#FF0000' stroke-width='3.2' stroke-linecap='round'></path></svg>"
 }
 
-/// Stroke icons (24 viewBox, currentColor), copied from the fondasi-rust
-/// templates' inline SVGs. Unknown names render nothing.
-pub fn icon_svg(name: str) -> str {
+/// Stroke icons (24 viewBox unless noted, currentColor), copied from
+/// the fondasi-rust templates' inline SVGs; `cls` is the sizing
+/// utility from the corresponding Rust template (h-5 w-5 in chrome,
+/// h-4 w-4 in menus, …). Unknown names render nothing.
+pub fn icon_svg(name: str, cls: str) -> str {
     match name {
-        "home" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z'/></svg>",
-        "check-square" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='18' height='18' rx='4'></rect><path d='m8.5 12.5 2.5 2.5 5-5.5'/></svg>",
-        "shield" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z'></path><path d='m9 12 2 2 4-4.5'/></svg>",
-        "database" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><ellipse cx='12' cy='5' rx='8' ry='3'></ellipse><path d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5'></path><path d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/></svg>",
-        "note" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z'></path><path d='M14 3v5h5'></path><path d='M9 13h6M9 17h6'></path></svg>",
-        "user" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9'></circle><path d='M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'></path><path d='M5.8 19.5c1.3-2 3.6-3.1 6.2-3.1s4.9 1.1 6.2 3.1'></path></svg>",
-        "arrow-right" => "<svg class='icon icon-arrow' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12h14'></path><path d='m13 6 6 6-6 6'/></svg>",
-        "arrow-up-right" => "<svg class='icon icon-xs' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M7 17 17 7'></path><path d='M8 7h9v9'/></svg>",
-        "download" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3v12'></path><path d='m7 11 5 5 5-5'></path><path d='M4 21h16'></path></svg>",
-        "lock" => "<svg class='icon icon-xs' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='11' width='16' height='10' rx='2'></rect><path d='M8 11V7a4 4 0 0 1 8 0v4'></path></svg>",
-        "undo" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 14 4 9l5-5'></path><path d='M4 9h10a6 6 0 0 1 0 12h-3'/></svg>",
-        "alert" => "<svg class='icon icon-alert' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.75' aria-hidden='true'><circle cx='8' cy='8' r='6.25'/><path stroke-linecap='round' d='M8 5v3.5'/><circle cx='8' cy='11.25' r='0.9' fill='currentColor' stroke='none'/></svg>",
-        "moon" => "<svg class='icon icon-moon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'><path stroke-linecap='round' stroke-linejoin='round' d='M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 12 21.75a9.753 9.753 0 0 0 9.752-6.748Z'/></svg>",
-        "sun" => "<svg class='icon icon-sun' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'><path stroke-linecap='round' stroke-linejoin='round' d='M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591-1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z'/></svg>",
-        "menu" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M4 7h16M4 12h16M4 17h16'/></svg>",
-        "x" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6 6 18'/></svg>",
-        "logout" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'></path><polyline points='16 17 11 12 16 7'></polyline><line x1='21' x2='9' y1='12' y2='12'></line></svg>",
-        "chevron-down" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg>",
-        "bell" => "<svg class='icon' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'></path><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'></path></svg>",
+        "home" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z'/></svg>",
+        "check-square" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='3' width='18' height='18' rx='4'></rect><path d='m8.5 12.5 2.5 2.5 5-5.5'/></svg>",
+        "shield" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6Z'></path><path d='m9 12 2 2 4-4.5'/></svg>",
+        "database" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><ellipse cx='12' cy='5' rx='8' ry='3'></ellipse><path d='M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5'></path><path d='M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/></svg>",
+        "note" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z'></path><path d='M14 3v5h5'></path><path d='M9 13h6M9 17h6'></path></svg>",
+        "user" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9'></circle><path d='M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z'></path><path d='M5.8 19.5c1.3-2 3.6-3.1 6.2-3.1s4.9 1.1 6.2 3.1'></path></svg>",
+        "arrow-right" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12h14'></path><path d='m13 6 6 6-6 6'/></svg>",
+        "arrow-up-right" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M7 17 17 7'></path><path d='M8 7h9v9'/></svg>",
+        "download" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M12 3v12'></path><path d='m7 11 5 5 5-5'></path><path d='M4 21h16'></path></svg>",
+        "lock" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='4' y='11' width='16' height='10' rx='2'></rect><path d='M8 11V7a4 4 0 0 1 8 0v4'></path></svg>",
+        "undo" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 14 4 9l5-5'></path><path d='M4 9h10a6 6 0 0 1 0 12h-3'/></svg>",
+        "alert" => "<svg class='${cls}' viewBox='0 0 16 16' fill='none' stroke='currentColor' stroke-width='1.75' aria-hidden='true'><circle cx='8' cy='8' r='6.25'/><path stroke-linecap='round' d='M8 5v3.5'/><circle cx='8' cy='11.25' r='0.9' fill='currentColor' stroke='none'/></svg>",
+        "moon" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'><path stroke-linecap='round' stroke-linejoin='round' d='M21.752 15.002A9.72 9.72 0 0 1 18 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 0 0 12 21.75a9.753 9.753 0 0 0 9.752-6.748Z'/></svg>",
+        "sun" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' aria-hidden='true'><path stroke-linecap='round' stroke-linejoin='round' d='M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591-1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z'/></svg>",
+        "menu" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M4 7h16M4 12h16M4 17h16'/></svg>",
+        "x" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6 6 18'/></svg>",
+        "panel" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='4' width='18' height='16' rx='3'></rect><path d='M9.5 4v16'></path></svg>",
+        "logout" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4'></path><polyline points='16 17 11 12 16 7'></polyline><line x1='21' x2='9' y1='12' y2='12'></line></svg>",
+        "chevron-down" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='m6 9 6 6 6-6'/></svg>",
+        "bell" => "<svg class='${cls}' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'></path><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'></path></svg>",
         _ => "",
     }
 }
 
-fn brand_lockup(mut b: html.Buffer, size: u64, word_class: str) {
-    b.raw_trusted("<a href='/' class='brand-lockup' aria-label='fondasi-blood home'>")
-    b.raw_trusted(brand_mark_svg(size))
-    b.open("span", [("class", word_class.clone())])
-    b.text("fondasi-blood")
-    b.close("span")
-    b.raw_trusted("</a>")
+/// Brand lockup (fondasi-rust _brand.html): mark + wordmark, linked home.
+fn brand_lockup(mut b: html.Buffer) {
+    b.raw_trusted("<a href='/' class='inline-flex min-h-[44px] items-center gap-2 rounded-lg px-2.5 text-[15px] font-bold tracking-tight text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground' aria-label='fondasi-blood home'>")
+    b.raw_trusted(brand_mark_svg("h-7 w-7 shrink-0"))
+    // beui-sidebar-label hides the wordmark in the collapsed rail
+    // (only applies inside .beui-sidebar; guest/auth/drawer unaffected).
+    b.raw_trusted("<span class='beui-sidebar-label'>fondasi-blood</span></a>")
 }
 
 fn theme_toggle(mut b: html.Buffer) {
     b.open("button", [
         ("type", "button"),
         ("id", "theme-toggle"),
-        ("class", "icon-btn theme-toggle"),
+        ("class", "inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full px-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-95"),
         ("title", "toggle dark mode"),
         ("aria-label", "toggle dark mode"),
     ])
-    b.raw_trusted(icon_svg("moon"))
-    b.raw_trusted(icon_svg("sun"))
+    b.raw_trusted(icon_svg("moon", "h-5 w-5 dark:hidden"))
+    b.raw_trusted(icon_svg("sun", "hidden h-5 w-5 dark:block"))
     b.close("button")
 }
 
@@ -101,12 +108,12 @@ fn hidden_csrf(mut b: html.Buffer, csrf: str) {
     b.void_element("input", [("type", "hidden"), ("name", "csrf_token"), ("value", csrf.clone())])
 }
 
-fn logout_form(mut b: html.Buffer, csrf: str, css_class: str, with_icon: bool) {
-    b.open("form", [("method", "post"), ("action", "/logout"), ("class", "inline-form")])
+fn logout_form(mut b: html.Buffer, csrf: str, form_class: str, button_class: str, with_icon: bool) {
+    b.open("form", [("method", "post"), ("action", "/logout"), ("class", form_class.clone())])
     hidden_csrf(mut b, csrf)
-    b.open("button", [("type", "submit"), ("class", css_class.clone())])
+    b.open("button", [("type", "submit"), ("class", button_class.clone())])
     if with_icon {
-        b.raw_trusted(icon_svg("logout"))
+        b.raw_trusted(icon_svg("logout", "h-4 w-4 shrink-0"))
     }
     b.text("log out")
     b.close("button")
@@ -116,7 +123,7 @@ fn logout_form(mut b: html.Buffer, csrf: str, css_class: str, with_icon: bool) {
 fn flash_banner(mut b: html.Buffer, flash: Option<str>) {
     match flash {
         .Some(msg) => {
-            b.open("div", [("class", "flash"), ("role", "status")])
+            b.open("div", [("class", "mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground shadow-sm"), ("role", "status")])
             b.text(msg)
             b.close("div")
         }
@@ -125,40 +132,47 @@ fn flash_banner(mut b: html.Buffer, flash: Option<str>) {
 }
 
 fn skip_link(mut b: html.Buffer) {
-    b.raw_trusted("<a href='#main' class='skip-link'>skip to content</a>")
+    b.raw_trusted("<a href='#main' class='sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:outline-none focus:ring-2 focus:ring-ring'>skip to content</a>")
 }
 
 /// Guest shell: marketing header (wide), used by the landing page and
-/// error pages. `wide` picks the max-w-6xl landing container.
+/// error pages. `wide` picks the max-w-6xl landing container + footer
+/// (fondasi-rust's is_guest_home branch).
 pub fn layout(title: str, user_email: Option<str>, csrf: str, flash: Option<str>, wide: bool, body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(title, csrf)
-    b.raw_trusted("<body class='guest-body'>")
+    b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
-    b.raw_trusted("<header class='marketing-header'><div class='marketing-bar'>")
-    brand_lockup(mut b, 32u64, "brand-word-lg")
-    b.raw_trusted("<nav class='guest-nav' aria-label='Primary'><a href='/todos'>todos</a><a href='/#features'>features</a></nav>")
-    b.raw_trusted("<div class='marketing-actions'>")
+    b.raw_trusted("<header class='relative z-40'><div class='relative mx-auto flex min-h-20 w-full max-w-6xl items-center px-4 sm:px-6'>")
+    brand_lockup(mut b)
+    b.raw_trusted("<nav class='absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 md:flex' aria-label='Primary'><a class='text-base text-muted-foreground transition-colors hover:text-foreground' href='/todos'>todos</a><a class='text-base text-muted-foreground transition-colors hover:text-foreground' href='/#features'>features</a></nav>")
+    b.raw_trusted("<div class='ml-auto flex items-center gap-2 sm:gap-3'>")
     theme_toggle(mut b)
     match user_email.clone() {
         .Some(_) => {
-            b.raw_trusted("<a class='marketing-link' href='/todos'>todos</a>")
-            logout_form(mut b, csrf, "btn btn-ghost", false)
+            b.raw_trusted("<a class='hidden min-h-[44px] items-center px-3 text-base font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex' href='/todos'>todos</a>")
+            logout_form(mut b, csrf, "", "hidden min-h-[44px] items-center px-3 text-base font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex", false)
         }
         .None => {
-            b.raw_trusted("<a class='marketing-link' href='/login'>log in</a>")
-            b.raw_trusted("<a class='btn btn-primary marketing-cta' href='/register'>get started</a>")
+            b.raw_trusted("<a class='hidden min-h-[44px] items-center px-3 text-base font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline-flex' href='/login'>log in</a>")
+            b.raw_trusted("<a class='inline-flex min-h-[44px] items-center justify-center rounded-full bg-primary px-5 text-base font-medium whitespace-nowrap text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97]' href='/register'>get started</a>")
         }
     }
     b.raw_trusted("</div></div></header>")
     if wide {
-        b.raw_trusted("<main id='main' class='container-wide'>")
+        b.raw_trusted("<main id='main' class='mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8'>")
     } else {
-        b.raw_trusted("<main id='main' class='container'>")
+        b.raw_trusted("<main id='main' class='mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8'>")
     }
     flash_banner(mut b, flash)
     b.html(body)
     b.raw_trusted("</main>")
-    b.raw_trusted("<footer class='site-footer'>fondasi-blood — one static binary, one SQLite file.</footer>")
+    if wide {
+        b.raw_trusted("<footer class='border-t border-border'><div class='mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6'>")
+        brand_lockup(mut b)
+        b.raw_trusted("<nav class='flex items-center gap-5' aria-label='Footer'><a class='text-sm text-muted-foreground transition-colors hover:text-foreground' href='/todos'>todos</a><a class='text-sm text-muted-foreground transition-colors hover:text-foreground' href='/#features'>features</a></nav>")
+        b.raw_trusted("<p class='text-sm text-muted-foreground'>Blood · SQLite · html.Buffer · argon2id</p>")
+        b.raw_trusted("</div></footer>")
+    }
     b.raw_trusted("</body></html>")
     b.finish()
 }
@@ -174,13 +188,29 @@ fn initial_of(email: str) -> str {
 }
 
 fn sb_link(mut b: html.Buffer, href: str, icon: str, label: str, active: bool) {
-    let cls: str = if active { "sb-link active" } else { "sb-link" }
-    b.open("a", [("href", href.clone()), ("class", cls)])
-    b.raw_trusted(icon_svg(icon))
-    b.open("span", [("class", "sb-link-label")])
+    let attrs: Vec<(str, str)> = [
+        ("href", href.clone()),
+        ("class", "beui-sidebar-link"),
+        ("data-active", if active { "true" } else { "false" }),
+        ("aria-label", label.clone()),
+        ("title", label.clone()),
+    ]
+    if active {
+        attrs.push(("aria-current", "page"))
+    }
+    b.open("a", attrs)
+    b.raw_trusted(icon_svg(icon.clone(), "h-5 w-5 shrink-0"))
+    b.open("span", [("class", "beui-sidebar-label")])
     b.text(label)
     b.close("span")
     b.close("a")
+}
+
+fn sidebar_nav(mut b: html.Buffer, active: str) {
+    b.raw_trusted("<div class='px-3'><nav class='flex flex-col gap-1' aria-label='Primary'>")
+    sb_link(mut b, "/", "home", "home", active == "home")
+    sb_link(mut b, "/todos", "check-square", "todos", active == "todos")
+    b.raw_trusted("</nav></div>")
 }
 
 /// Sidebar-footer account dropdown (fondasi-rust _sidebar.html's
@@ -190,110 +220,110 @@ fn sb_link(mut b: html.Buffer, href: str, icon: str, label: str, active: bool) {
 /// buttons. State is a local Alpine x-data (open/close + outside
 /// click + Escape), exactly as in fondasi-rust.
 fn account_menu(mut b: html.Buffer, user_email: str, csrf: str) {
-    b.raw_trusted("<div class='account-menu' x-data=\"{ open: false }\" @click.outside=\"open = false\" @keydown.escape.window=\"open = false\">")
+    b.raw_trusted("<div class='relative' x-data=\"{ open: false }\" @click.outside=\"open = false\" @keydown.escape.window=\"open = false\">")
     // NOTE: html.Buffer.open drops @-prefixed attribute names, so
     // Alpine @click handlers must go through raw_trusted markup.
-    b.raw_trusted("<button type=\"button\" id=\"account-toggle\" class=\"account-toggle\" aria-haspopup=\"menu\" @click=\"open = !open\" :aria-expanded=\"open.toString()\" aria-label=\"Account: ${user_email.clone()}\">")
-    b.open("span", [("class", "avatar"), ("aria-hidden", "true")])
+    b.raw_trusted("<button type=\"button\" id=\"account-toggle\" class=\"beui-sidebar-link w-full text-left\" aria-haspopup=\"menu\" @click=\"open = !open\" :aria-expanded=\"open.toString()\" aria-label=\"Account: ${user_email.clone()}\">")
+    b.open("span", [("class", "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground"), ("aria-hidden", "true")])
     b.text(initial_of(user_email.clone()))
     b.close("span")
-    b.raw_trusted("<span class='sb-user-meta'><span class='sb-user-email'>")
+    b.raw_trusted("<span class='beui-sidebar-label min-w-0 flex-1'>")
+    b.open("span", [("class", "block truncate text-sm font-medium text-foreground")])
     b.text(user_email.clone())
-    b.raw_trusted("</span></span>")
-    b.raw_trusted("<span class='account-chevron' :class=\"open ? 'rotate-180' : ''\">")
-    b.raw_trusted(icon_svg("chevron-down"))
+    b.close("span")
+    b.raw_trusted("</span>")
+    b.raw_trusted("<span class='beui-sidebar-label inline-flex shrink-0 text-muted-foreground transition-transform duration-200' :class=\"open ? 'rotate-180' : ''\">")
+    b.raw_trusted(icon_svg("chevron-down", "h-4 w-4"))
     b.raw_trusted("</span>")
     b.close("button")
-    b.raw_trusted("<div class='account-dropdown' role='menu' aria-label='Account' x-show=\"open\" x-cloak x-transition:enter=\"menu-enter\" x-transition:enter-start=\"menu-start\" x-transition:enter-end=\"menu-end\" x-transition:leave=\"menu-enter\" x-transition:leave-start=\"menu-end\" x-transition:leave-end=\"menu-start\">")
-    b.raw_trusted("<div class='account-head'><span class='account-email'>")
+    b.raw_trusted("<div role='menu' aria-label='Account' x-show=\"open\" x-cloak x-transition:enter=\"menu-enter\" x-transition:enter-start=\"menu-start\" x-transition:enter-end=\"menu-end\" x-transition:leave=\"menu-enter\" x-transition:leave-start=\"menu-end\" x-transition:leave-end=\"menu-start\" class='absolute bottom-full left-0 z-20 mb-2 w-60 origin-bottom-left overflow-hidden rounded-2xl border border-border bg-background p-2 text-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none'>")
+    b.raw_trusted("<div class='px-3 py-1.5'><span class='block truncate text-sm font-semibold'>")
     b.text(user_email.clone())
     b.raw_trusted("</span></div>")
-    logout_form(mut b, csrf, "menu-item menu-item-danger", true)
+    logout_form(mut b, csrf, "", "relative flex w-full select-none items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-foreground", true)
     b.raw_trusted("</div></div>")
 }
 
 fn sidebar_content(mut b: html.Buffer, user_email: str, csrf: str, active: str) {
-    b.raw_trusted("<div class='sb-top'>")
-    brand_lockup(mut b, 28u64, "brand-word")
+    b.raw_trusted("<div class='px-3 pt-4 pb-2'>")
+    brand_lockup(mut b)
     b.raw_trusted("</div>")
-    b.raw_trusted("<p class='sb-label'>menu</p>")
-    b.raw_trusted("<nav class='sb-nav' aria-label='Sidebar'>")
-    sb_link(mut b, "/", "home", "home", active == "home")
-    sb_link(mut b, "/todos", "check-square", "todos", active == "todos")
-    b.raw_trusted("</nav>")
-    b.raw_trusted("<div class='sb-footer'>")
+    b.raw_trusted("<p class='beui-sidebar-label px-6 pt-3 pb-2 text-xs font-medium tracking-wider text-muted-foreground uppercase'>menu</p>")
+    sidebar_nav(mut b, active.clone())
+    b.raw_trusted("<div class='mt-auto px-3 pb-3'>")
     account_menu(mut b, user_email, csrf)
     b.raw_trusted("</div>")
 }
 
 /// Authed shell: fixed sidebar on desktop, drawer + sticky topbar on
 /// mobile (fondasi-rust's _sidebar/_drawer/_authed_header + toast
-/// stack; account dropdown included, rail collapse not ported).
+/// stack; account dropdown + sidebar collapse included).
 pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Option<str>, body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(title, csrf)
-    b.raw_trusted("<body class='app-body'>")
+    b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
-    b.raw_trusted("<div x-data=\"fondasiShell\" x-effect=\"document.body.classList.toggle('overflow-hidden', drawer)\" @keydown.escape.window=\"drawer = false\">")
-    b.raw_trusted("<aside class='sidebar' aria-label='Sidebar'>")
+    b.raw_trusted("<div id='global-loading' class='htmx-indicator pointer-events-none fixed left-1/2 top-3 z-50 -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-sm backdrop-blur' role='status'><span class='inline-block h-3 w-3 animate-spin rounded-full border-2 border-border border-t-foreground' aria-hidden='true'></span>loading…</div>")
+    b.raw_trusted("<div class='beui-sidebar-content' x-data=\"fondasiShell\" x-effect=\"document.body.classList.toggle('overflow-hidden', drawer)\" @keydown.escape.window=\"drawer = false\">")
+    b.raw_trusted("<aside class='beui-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-background lg:flex' aria-label='Sidebar'>")
     sidebar_content(mut b, user_email.clone(), csrf, active.clone())
     b.raw_trusted("</aside>")
-    b.raw_trusted("<div class='drawer-root' x-show=\"drawer\" x-cloak>")
-    b.raw_trusted("<div class='drawer-backdrop' @click=\"drawer = false; $$nextTick(() => $$refs.menuToggle?.focus())\" aria-hidden='true' x-show=\"drawer\" x-transition:enter=\"fade-enter\" x-transition:enter-start=\"fade-start\" x-transition:enter-end=\"fade-end\" x-transition:leave=\"fade-enter\" x-transition:leave-start=\"fade-end\" x-transition:leave-end=\"fade-start\"></div>")
-    b.raw_trusted("<aside class='drawer' id='drawer' role='dialog' aria-modal='true' aria-label='Menu' x-show=\"drawer\" x-transition:enter=\"slide-enter\" x-transition:enter-start=\"slide-start\" x-transition:enter-end=\"slide-end\" x-transition:leave=\"slide-enter\" x-transition:leave-start=\"slide-end\" x-transition:leave-end=\"slide-start\">")
-    b.raw_trusted("<div class='drawer-head'>")
-    brand_lockup(mut b, 28u64, "brand-word")
-    b.raw_trusted("<button type=\"button\" id=\"drawer-close\" class=\"icon-btn\" aria-label=\"close menu\" x-ref=\"drawerClose\" @click=\"drawer = false; $$nextTick(() => $$refs.menuToggle?.focus())\">")
-    b.raw_trusted(icon_svg("x"))
+    b.raw_trusted("<div class='fixed inset-0 z-50 lg:hidden' x-show=\"drawer\" x-cloak>")
+    b.raw_trusted("<div class='absolute inset-0 bg-black/50' @click=\"drawer = false; $$nextTick(() => $$refs.menuToggle?.focus())\" aria-hidden='true' x-show=\"drawer\" x-transition:enter=\"fade-enter\" x-transition:enter-start=\"fade-start\" x-transition:enter-end=\"fade-end\" x-transition:leave=\"fade-enter\" x-transition:leave-start=\"fade-end\" x-transition:leave-end=\"fade-start\"></div>")
+    b.raw_trusted("<aside class='absolute inset-y-0 left-0 flex w-[264px] flex-col border-r border-border bg-background shadow-xl' id='drawer' role='dialog' aria-modal='true' aria-label='Menu' x-show=\"drawer\" x-transition:enter=\"slide-enter\" x-transition:enter-start=\"slide-start\" x-transition:enter-end=\"slide-end\" x-transition:leave=\"slide-enter\" x-transition:leave-start=\"slide-end\" x-transition:leave-end=\"slide-start\">")
+    b.raw_trusted("<div class='flex items-center justify-between px-4 pt-4 pb-2'>")
+    brand_lockup(mut b)
+    b.raw_trusted("<button type=\"button\" id=\"drawer-close\" class=\"inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground\" aria-label=\"close menu\" x-ref=\"drawerClose\" @click=\"drawer = false; $$nextTick(() => $$refs.menuToggle?.focus())\">")
+    b.raw_trusted(icon_svg("x", "h-5 w-5"))
     b.close("button")
     b.raw_trusted("</div>")
-    b.raw_trusted("<nav class='sb-nav' aria-label='Menu'>")
-    sb_link(mut b, "/", "home", "home", active.clone() == "home")
-    sb_link(mut b, "/todos", "check-square", "todos", active.clone() == "todos")
-    b.raw_trusted("</nav>")
-    b.raw_trusted("<div class='drawer-footer'>")
-    b.raw_trusted("<div class='sb-user'>")
-    b.open("span", [("class", "avatar"), ("aria-hidden", "true")])
+    sidebar_nav(mut b, active.clone())
+    b.raw_trusted("<div class='mt-auto border-t border-border p-3'>")
+    b.raw_trusted("<div class='flex items-center gap-3 rounded-xl px-3 py-2'>")
+    b.open("span", [("class", "grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-xs font-bold text-primary-foreground"), ("aria-hidden", "true")])
     b.text(initial_of(user_email.clone()))
     b.close("span")
-    b.raw_trusted("<span class='sb-user-meta'><span class='sb-user-email'>")
+    b.raw_trusted("<span class='min-w-0 flex-1'><span class='block truncate text-sm font-medium text-foreground'>")
     b.text(user_email.clone())
     b.raw_trusted("</span></span></div>")
-    logout_form(mut b, csrf, "sb-logout", false)
+    logout_form(mut b, csrf, "px-1 pb-1", "flex min-h-[44px] w-full items-center rounded-xl px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-foreground", false)
     b.raw_trusted("</div>")
     b.raw_trusted("</aside></div>")
-    b.raw_trusted("<div class='app-content'>")
-    b.raw_trusted("<header class='topbar'><div class='topbar-inner'>")
-    b.raw_trusted("<button type=\"button\" id=\"menu-toggle\" class=\"icon-btn menu-btn\" aria-label=\"open menu\" aria-controls=\"drawer\" x-ref=\"menuToggle\" @click=\"drawer = true; $$nextTick(() => $$refs.drawerClose?.focus())\" :aria-expanded=\"drawer.toString()\">")
-    b.raw_trusted(icon_svg("menu"))
+    b.raw_trusted("<div class='min-w-0'>")
+    b.raw_trusted("<header class='sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur'><div class='flex min-h-[57px] items-center gap-2 px-4 sm:px-6'>")
+    b.raw_trusted("<button type=\"button\" id=\"menu-toggle\" class=\"inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground lg:hidden\" aria-label=\"open menu\" aria-controls=\"drawer\" x-ref=\"menuToggle\" @click=\"drawer = true; $$nextTick(() => $$refs.drawerClose?.focus())\" :aria-expanded=\"drawer.toString()\">")
+    b.raw_trusted(icon_svg("menu", "h-5 w-5"))
     b.close("button")
-    b.raw_trusted("<span class='topbar-brand'>")
-    brand_lockup(mut b, 28u64, "brand-word")
+    b.raw_trusted("<span class='lg:hidden'>")
+    brand_lockup(mut b)
     b.raw_trusted("</span>")
-    b.open("span", [("class", "topbar-label")])
+    b.raw_trusted("<button type=\"button\" id=\"sidebar-collapse-toggle\" class=\"hidden min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground lg:inline-flex\" aria-label=\"Toggle sidebar\" title=\"Toggle sidebar\">")
+    b.raw_trusted(icon_svg("panel", "h-5 w-5"))
+    b.close("button")
+    b.raw_trusted("<span class='hidden h-5 w-px bg-border lg:block' aria-hidden='true'></span>")
+    b.open("span", [("class", "hidden text-sm font-medium capitalize text-foreground lg:block")])
     if active == "todos" { b.text("todos") } else { b.text("home") }
     b.close("span")
-    b.raw_trusted("<span class='topbar-spacer'></span>")
-    b.raw_trusted("<button type=\"button\" id=\"notifications-btn\" class=\"icon-btn\" aria-label=\"Notifications\" @click=\"pushToast({kind:'info',title:'No new notifications',description:'You\\'re all caught up.'})\">")
-    b.raw_trusted(icon_svg("bell"))
+    b.raw_trusted("<button type=\"button\" id=\"notifications-btn\" class=\"ml-auto inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground\" aria-label=\"Notifications\" @click=\"pushToast({kind:'info',title:'No new notifications',description:'You\\'re all caught up.'})\">")
+    b.raw_trusted(icon_svg("bell", "h-5 w-5"))
     b.close("button")
     theme_toggle(mut b)
     b.raw_trusted("</div></header>")
-    b.raw_trusted("<main id='main' class='main-inner'>")
+    b.raw_trusted("<main id='main' class='mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8'>")
     flash_banner(mut b, flash)
     b.html(body)
     b.raw_trusted("</main></div>")
-    b.raw_trusted("<div class='toast-stack' aria-label='Notifications'>")
+    b.raw_trusted("<div class='pointer-events-none fixed right-4 bottom-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2' aria-label='Notifications'>")
     b.raw_trusted("<template x-for=\"toast in toasts\" :key=\"toast.id\">")
-    b.raw_trusted("<div x-bind:role=\"toast.kind === 'error' ? 'alert' : 'status'\" class='toast' @mouseenter=\"pauseToast(toast.id)\" @mouseleave=\"resumeToast(toast.id)\" @focusin=\"pauseToast(toast.id)\" @focusout=\"resumeToast(toast.id)\">")
-    b.raw_trusted("<span class='toast-icon' x-bind:class=\"{ 'toast-success': toast.kind === 'success', 'toast-error': toast.kind === 'error', 'toast-info': toast.kind === 'info' || toast.kind === 'loading' }\" aria-hidden='true'>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'success'\"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 6 9 17l-5-5'/></svg></span>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'error'\"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M18 6 6 18M6 6l12 12'/></svg></span>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'loading'\"><svg class='toast-spin' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9' opacity='0.25'/><path d='M21 12a9 9 0 0 0-9-9'/></svg></span>")
-    b.raw_trusted("<span x-show=\"toast.kind === 'info'\"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/></svg></span>")
-    b.raw_trusted("<span x-show=\"!['success', 'error', 'info', 'loading'].includes(toast.kind)\"><svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'/><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/></svg></span>")
+    b.raw_trusted("<div x-bind:role=\"toast.kind === 'error' ? 'alert' : 'status'\" class='beui-toast-in pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-2xl bg-card p-3 text-card-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] ring-1 ring-border' @mouseenter=\"pauseToast(toast.id)\" @mouseleave=\"resumeToast(toast.id)\" @focusin=\"pauseToast(toast.id)\" @focusout=\"resumeToast(toast.id)\">")
+    b.raw_trusted("<span class='mt-0.5 relative inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06]' x-bind:class=\"{ 'text-success': toast.kind === 'success', 'text-destructive': toast.kind === 'error', 'text-primary': toast.kind === 'info' || toast.kind === 'loading' }\" aria-hidden='true'>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'success'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M20 6 9 17l-5-5'/></svg></span>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'error'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M18 6 6 18M6 6l12 12'/></svg></span>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'loading'\"><svg class='h-4 w-4 animate-spin' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='9' opacity='0.25'/><path d='M21 12a9 9 0 0 0-9-9'/></svg></span>")
+    b.raw_trusted("<span x-show=\"toast.kind === 'info'\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><circle cx='12' cy='12' r='10'/><path d='M12 16v-4'/><path d='M12 8h.01'/></svg></span>")
+    b.raw_trusted("<span x-show=\"!['success', 'error', 'info', 'loading'].includes(toast.kind)\"><svg class='h-4 w-4' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-3 3-9'/><path d='M10.3 21a1.94 1.94 0 0 0 3.4 0'/></svg></span>")
     b.raw_trusted("</span>")
-    b.raw_trusted("<div class='toast-body'><p class='toast-title' x-text=\"toast.title\"></p><p class='toast-desc' x-show=\"toast.description\" x-text=\"toast.description\"></p></div>")
-    b.raw_trusted("<button type='button' class='toast-close' @click=\"dismissToast(toast.id)\" aria-label='Dismiss toast'>×</button>")
+    b.raw_trusted("<div class='min-w-0 flex-1'><p class='text-sm font-medium leading-5' x-text=\"toast.title\"></p><p class='mt-0.5 text-xs leading-4 text-muted-foreground' x-show=\"toast.description\" x-text=\"toast.description\"></p></div>")
+    b.raw_trusted("<button type='button' class='grid min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-full text-lg leading-none text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-2 focus-visible:outline-foreground' @click=\"dismissToast(toast.id)\" aria-label='Dismiss toast'>×</button>")
     b.raw_trusted("</div></template></div>")
     b.raw_trusted("</div>")
     b.raw_trusted("</body></html>")
@@ -305,14 +335,14 @@ pub fn app_layout(title: str, user_email: str, active: str, csrf: str, flash: Op
 /// `below_body` renders under the card (the switch-account link).
 pub fn auth_layout(head_title: str, csrf: str, flash: Option<str>, card_body: html.Html, below_body: html.Html) -> html.Html {
     let b: html.Buffer = head_block(head_title, csrf)
-    b.raw_trusted("<body class='auth-body'>")
+    b.raw_trusted("<body class='min-h-screen bg-background font-sans text-foreground antialiased'>")
     skip_link(mut b)
-    b.raw_trusted("<div class='auth-corner'>")
+    b.raw_trusted("<div class='absolute inset-x-0 top-0 flex justify-end p-4 sm:p-6'>")
     theme_toggle(mut b)
     b.raw_trusted("</div>")
-    b.raw_trusted("<main id='main' class='auth-main'><div class='auth-wrap'>")
+    b.raw_trusted("<main id='main' class='flex min-h-screen items-center justify-center p-6'><div class='w-full max-w-[420px]'>")
     flash_banner(mut b, flash)
-    b.raw_trusted("<div class='auth-card'>")
+    b.raw_trusted("<div class='rounded-3xl border border-border bg-card p-6 text-card-foreground shadow-xl sm:p-8'>")
     b.html(card_body)
     b.raw_trusted("</div>")
     b.html(below_body)

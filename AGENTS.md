@@ -108,10 +108,17 @@ code structurally consistent.
    loaded and `htmx:configRequest` adds the CSRF header), or keep
    `data-enhance` (custom fetch speaking the same HX-Request +
    fragment protocol). Icons come from `icon_svg()`. Trap:
-   `html.Buffer.open` silently drops `@`-prefixed attribute names, so
-   Alpine `@click` handlers must be emitted via `raw_trusted`
-   markup (see `account_menu`/`app_layout`), never `b.open` attrs —
-   `:class`/`:aria-expanded` bindings do survive `b.open`. The CSP
+   `html.Buffer.open` silently drops `@`-prefixed attribute names
+   and names with a mid-name colon (`hx-on:click`,
+   `hx-on::after-request`), so Alpine `@click` handlers must be
+   emitted via `raw_trusted` markup (see `account_menu`/
+   `app_layout`), never `b.open` attrs — `:class`/`:aria-expanded`
+   bindings do survive `b.open`. HTMX shorthand handlers
+   (`hx-on:click`, `hx-on::after-request`) therefore need
+   `raw_trusted` opening tags — the long-form `hx-on="click: …"`
+   attribute does not bind in HTMX 2.0.4 (verified live against
+   demo-rust). When such a tag carries user data (e.g. a todo title
+   in `aria-label`), escape it with `attr_escape` first. The CSP
    (`src/middleware/headers.blood`) mirrors fondasi-rust: unpkg +
    `'unsafe-eval'` for Alpine, and no inline scripts (the pre-paint
    theme boot is `/static/theme.js`, loaded synchronously). Custom
@@ -126,7 +133,14 @@ code structurally consistent.
    `/favicon.svg` keeps a 1h cache). Never serve a changing asset
    from an unfingerprinted URL with a long TTL, and never reach for
    `no-cache` to paper over one — change the content, the URL
-   changes too.
+   changes too. Styling is Tailwind v4 utilities over the beUI token
+   layer (`web/assets/input.css`, `@theme inline` mapping; templates
+   carry utilities, never palette classes for themed surfaces):
+   `./scripts/dev.sh css` (needs bun) recompiles to
+   `src/generated_css.blood` — committed, and CI drift-checks it.
+   Never hand-edit the generated file; custom CSS belongs in
+   `input.css` only for tokens/base/keyframes/the sidebar-collapse
+   rules/Alpine transition hooks.
 
 ## Auth invariants (do not break)
 

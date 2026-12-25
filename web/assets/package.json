@@ -1,0 +1,9 @@
+{
+  "name": "fondasi-blood-assets",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Tailwind CSS v4 build for the embedded stylesheet. Run ./scripts/dev.sh css (needs bun) to regenerate src/generated_css.blood; the compiled output is committed, so building the app needs no Node toolchain.",
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.0"
+  }
+}

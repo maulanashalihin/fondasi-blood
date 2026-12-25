@@ -10,6 +10,7 @@
 #   ./scripts/dev.sh reset        stop, delete the dev database, dev-bg (migrations re-run)
 #   ./scripts/dev.sh check|test   blood check / blood test
 #   ./scripts/dev.sh build        release binary -> .fondasi-blood/app
+#   ./scripts/dev.sh css          regenerate src/generated_css.blood (needs bun)
 #
 # .env is loaded automatically (real environment wins). State lives in
 # .fondasi-blood/ (gitignored): dev.pid, dev.log, the built binary.
@@ -149,8 +150,20 @@ case "${1:-}" in
     check) fetch_deps; blood check ;;
     test) fetch_deps; blood test ;;
     build) build_bin ;;
+    css)
+        # Tailwind v4 compile (web/assets/input.css, beUI tokens) into the
+        # committed APP_CSS const. Needs bun; without it the committed
+        # src/generated_css.blood is used as-is for every other command.
+        if ! command -v bun >/dev/null 2>&1; then
+            echo "dev.sh css needs bun (https://bun.sh) — install it, or keep using the committed src/generated_css.blood" >&2
+            exit 1
+        fi
+        mkdir -p "$STATE"
+        (cd web/assets && bun install --frozen-lockfile >/dev/null && ./node_modules/.bin/tailwindcss -i input.css -o "../../$STATE/app.css" --minify)
+        python3 scripts/gen_css_blood.py "$STATE/app.css" src/generated_css.blood
+        ;;
     *)
-        echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|check|test|build" >&2
+        echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|check|test|build|css" >&2
         exit 2
         ;;
 esac
