@@ -162,8 +162,13 @@ code structurally consistent.
 
 ## Commands
 
-- Human: `./scripts/dev.sh dev` (foreground). Agent: `dev-bg`,
-  `status`, `logs`, `stop`, `restart`, `reset` (see README table).
+- Human: `./scripts/dev.sh dev` (foreground, watch-reload: edits to
+  `src/` or `web/assets/input.css` rebuild + restart the server).
+- Agent: `guard` first (exit 1 if a managed server runs or the port
+  serves foreign HTTP — never double-start), then `dev-bg`, `status`,
+  `logs`, `smoke` (exit-code-verdict end-to-end check against the
+  running server), `stop`, `restart`, `reset`, `url`. Exit codes are
+  the contract; output lines are for humans.
 - The bg binary is static: after editing `.blood` files, run
   `./scripts/dev.sh restart` (it rebuilds). Never run two servers.
 - Verify before finishing: `./scripts/dev.sh check` and
