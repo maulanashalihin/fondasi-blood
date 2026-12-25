@@ -6,7 +6,7 @@
 namespace fondasi_blood
 
 fn test_cfg(path: str) -> Config {
-    Config { port: 8081u16, db_path: path.clone(), base_url: "http://localhost:8081", env: "dev", workers: 4u64 }
+    Config { port: 8082u16, db_path: path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64 }
 }
 
 fn body_text(res: http.Response) -> str {

@@ -37,7 +37,7 @@ load_env() {
     fi
 }
 
-url() { echo "http://127.0.0.1:${PORT:-8081}"; }
+url() { echo "http://127.0.0.1:${PORT:-8082}"; }
 
 fetch_deps() {
     # Fresh clones need the http dependency materialized in the local

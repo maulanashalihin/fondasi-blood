@@ -171,7 +171,7 @@ pub fn home_page(csrf: str, flash: Option<str>) -> http.SafeHtml {
     b.raw("<div class='mock' aria-hidden='true'><div class='mock-window'>")
     b.raw("<div class='mock-bar'><span class='mock-dots'><span class='mock-dot dot-danger'></span><span class='mock-dot dot-warning'></span><span class='mock-dot dot-success'></span></span><span class='mock-addr'>")
     b.raw(icon_svg("lock"))
-    b.text("localhost:8081/todos</span><span class='mock-bar-spacer'></span></div>")
+    b.text("localhost:8082/todos</span><span class='mock-bar-spacer'></span></div>")
     b.raw("<div class='mock-body'>")
     b.raw("<div class='mock-side'><div class='mock-side-brand'>")
     b.raw(brand_mark_svg(24u64))

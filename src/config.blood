@@ -33,7 +33,7 @@ fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
 pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
     let problems: Vec<str> = Vec.new()
 
-    let port_raw: str = env_or("PORT", "8081")
+    let port_raw: str = env_or("PORT", "8082")
     let port: u16 = 0u16
     try {
         let parsed: u64 = std.num.parse_u64(port_raw)?
@@ -66,7 +66,7 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio } {
         std.Overflow => problems.push("WORKERS must be between 1 and 1024"),
     }
 
-    let base_url: str = env_or("BASE_URL", "http://localhost:8081")
+    let base_url: str = env_or("BASE_URL", "http://localhost:8082")
     if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
         problems.push("BASE_URL must start with http:// or https://")
     }

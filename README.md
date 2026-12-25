@@ -79,7 +79,7 @@ macOS & Linux:
 curl -fsSL https://fondasi.dev/install.sh | sh -s -- --blood
 fondasi new blood my-app
 # open my-app in your AI agent and say "run the dev server"
-# or run it yourself: cd my-app && ./scripts/dev.sh dev   # → http://localhost:8081
+# or run it yourself: cd my-app && ./scripts/dev.sh dev   # → http://localhost:8082
 ```
 
 Windows: Blood on Windows is experimental upstream — follow the
@@ -111,7 +111,7 @@ copy, then:
 
 ```sh
 cp .env.example .env
-./scripts/dev.sh dev   # → http://localhost:8081
+./scripts/dev.sh dev   # → http://localhost:8082
 ```
 
 Use this template (not a plain `git clone`) when the code is yours to
@@ -149,7 +149,7 @@ One-time setup: install the tools in
 [what to install](#what-to-install-one-time), then open this folder in your
 AI agent and say **"run the dev server"**. The agent starts it
 (`dev-bg`, detached) and gives you the URL (usually
-http://localhost:8081) — keep that tab open.
+http://localhost:8082) — keep that tab open.
 
 The daily loop:
 
@@ -186,14 +186,15 @@ sample (your own `index.html` works), paste it to your agent, and say:
 What the agent must preserve (remind it if needed):
 
 - The `<meta name="csrf-token">` and flash banner must survive the swap.
-- The nav must stay auth-aware (show login/register when logged out,
-  email + logout when logged in) — never a static nav.
+- The nav must stay auth-aware (log in / get started when logged out;
+  account links + logout when signed in) — never a static nav.
 - Styles live in `APP_CSS` in `src/assets.blood` and reference the beUI
   semantic tokens (`var(--…)`) — no palette literals outside the token
   definitions. Sample CSS goes there; behavior goes in `APP_JS`.
-- No `onclick="..."` attributes and no inline event handlers (blocked
-  by our Content-Security-Policy) — behavior lives in external JS with
-  `data-enhance` form hooks.
+- No inline event handlers: behavior lives in `APP_JS` with
+  `data-enhance` form hooks. (The one inline script in the shell is
+  the pre-paint theme boot snippet, covered by the CSP
+  `'unsafe-inline'` allowance in `middleware/headers.blood`.)
 - React/Vue/Svelte samples **cannot** be pasted as-is — ask for the
   *look* to be rebuilt as Blood `HtmlBuf` builders instead. Check the
   sample's license first (avoid paid kits).
@@ -351,9 +352,9 @@ both define them):
 
 | var | default | notes |
 |---|---|---|
-| `PORT` | `8081` | listen port (1–65535) |
+| `PORT` | `8082` | listen port (1–65535) |
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
-| `BASE_URL` | `http://localhost:8081` | must be http(s); localhost refused in prod |
+| `BASE_URL` | `http://localhost:8082` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
 | `WORKERS` | `16` | Worker-pool size for DB routes (1–1024, clamped to host limit). More = deeper write batches, more read contention |
 

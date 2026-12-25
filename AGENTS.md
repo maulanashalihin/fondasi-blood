@@ -132,8 +132,10 @@ code structurally consistent.
   until borrowed; `mut`/`move`/`view` are call-site conventions —
   let `blood check` guide you). Keep changes minimal; delete dead
   code instead of leaving shims.
-- No emojis in UI copy. No inline event handlers (CSP): behavior
-  lives in `assets.blood`'s `APP_JS`, styles in `APP_CSS`. Styles are
+- No emojis in UI copy. No inline event handlers: behavior lives in
+  `assets.blood`'s `APP_JS`, styles in `APP_CSS` (the CSP allows
+  `'unsafe-inline'` scripts only for the pre-paint theme boot snippet
+  in `templates/layout.blood` — see `middleware/headers.blood`). Styles are
   token-only: `APP_CSS` carries the beUI semantic token layer
   (`--background`, `--foreground`, `--card`, `--primary`,
   `--muted-foreground`, `--border`, `--destructive`, `--success`, …)

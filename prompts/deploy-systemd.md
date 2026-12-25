@@ -10,7 +10,7 @@ Placeholders:
 - `APP` — service/user name, e.g. `myapp`
 - `SERVER` — SSH target, e.g. `root@203.0.113.10`
 - `DOMAIN` — e.g. `app.example.com`, or `none` (serve on http://SERVER_IP:PORT)
-- `PORT` — e.g. `8081`
+- `PORT` — e.g. `8082`
 
 ## Steps
 
