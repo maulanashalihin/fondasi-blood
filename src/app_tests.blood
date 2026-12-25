@@ -502,3 +502,192 @@ test "remember-me extends session (remember_me_extends_session parity)" {
         }
     }
 }
+
+test "profile ops (profile_ops parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_profile.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=prof@t.id&password=password123")
+                assert reg.status == 303u16
+                let token1: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                assert token1.len() == 64u64
+
+                let anon: http.Response = http.call(http.Method.Get, "/profile")
+                assert anon.status == 303u16
+                assert (anon.header("Location") ?? "") == "/login?next=/profile"
+
+                let page: http.Response = http.call(http.Method.Get, "/profile", cookie_headers(token1.clone(), false))
+                assert page.status == 200u16
+                assert body_text(page).contains("prof@t.id")
+                assert body_text(page).contains("/profile/password")
+
+                // Name update persists and flashes.
+                let upd: http.Response = http.call(http.Method.Post, "/profile", cookie_headers(token1.clone(), false), "name=New+Name")
+                assert upd.status == 303u16
+                assert (upd.header("Location") ?? "") == "/profile"
+
+                // Second session, to be revoked by the password change.
+                let login2: http.Response = http.call(http.Method.Post, "/login", "", "email=prof@t.id&password=password123")
+                assert login2.status == 303u16
+                let token2: str = match http.Cookie.get(header_or(login2, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                assert token2.len() == 64u64 && token2 != token1
+
+                let flash2: str = match http.Cookie.get(header_or(upd, "Set-Cookie"), FLASH_COOKIE) {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let page2: http.Response = http.call(http.Method.Get, "/profile", "Cookie: fondasi_session=${token1.clone()}; fondasi_flash=${flash2}")
+                assert page2.status == 200u16
+                assert body_text(page2).contains("New Name")
+                assert body_text(page2).contains("Profile updated.")
+
+                // Wrong current + mismatched confirm: per-field errors, hash unchanged.
+                let wrong: http.Response = http.call(http.Method.Post, "/profile/password", cookie_headers(token1.clone(), false), "current_password=wrong-pass&password=newpassword456&password_confirm=newpassword456")
+                assert wrong.status == 200u16
+                assert body_text(wrong).contains("current password wrong")
+
+                let mismatch: http.Response = http.call(http.Method.Post, "/profile/password", cookie_headers(token1.clone(), false), "current_password=password123&password=newpassword456&password_confirm=nope-nope-nope")
+                assert mismatch.status == 200u16
+                assert body_text(mismatch).contains("passwords do not match")
+
+                // Correct change: current session survives, second dies.
+                let changed: http.Response = http.call(http.Method.Post, "/profile/password", cookie_headers(token1.clone(), false), "current_password=password123&password=newpassword456&password_confirm=newpassword456")
+                assert changed.status == 303u16
+
+                let still_ok: http.Response = http.call(http.Method.Get, "/profile", cookie_headers(token1.clone(), false))
+                assert still_ok.status == 200u16
+
+                let revoked: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token2.clone(), false))
+                assert revoked.status == 303u16
+
+                let old_pw: http.Response = http.call(http.Method.Post, "/login", "", "email=prof@t.id&password=password123")
+                assert old_pw.status == 200u16
+                assert body_text(old_pw).contains("wrong email or password")
+
+                let new_pw: http.Response = http.call(http.Method.Post, "/login", "", "email=prof@t.id&password=newpassword456")
+                assert new_pw.status == 303u16
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "admin guards and page (admin_page_forbidden_then_allowed parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_admin.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let anon: http.Response = http.call(http.Method.Get, "/admin")
+                assert anon.status == 303u16
+                assert (anon.header("Location") ?? "") == "/login?next=/admin"
+
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=adm@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                let forbidden: http.Response = http.call(http.Method.Get, "/admin", cookie_headers(token.clone(), false))
+                assert forbidden.status == 403u16
+                assert body_text(forbidden).contains("Forbidden.")
+
+                // Promote via SQL (role is read fresh per request in Blood).
+                let _ = Shim.exec(db_path, "UPDATE users SET role='admin' WHERE email='adm@t.id'")
+                let page: http.Response = http.call(http.Method.Get, "/admin", cookie_headers(token.clone(), false))
+                assert page.status == 200u16
+                assert body_text(page).contains("total users")
+                assert body_text(page).contains("adm@t.id")
+                assert body_text(page).contains("admin")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "api keys lifecycle (api_keys_page_lifecycle parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_apikeys.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=keys@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+
+                let anon: http.Response = http.call(http.Method.Get, "/settings/api-keys")
+                assert anon.status == 303u16
+
+                let empty: http.Response = http.call(http.Method.Get, "/settings/api-keys", cookie_headers(token.clone(), false))
+                assert empty.status == 200u16
+                assert body_text(empty).contains("no keys yet")
+
+                let created: http.Response = http.call(http.Method.Post, "/settings/api-keys", cookie_headers(token.clone(), false), "name=CI+runner")
+                assert created.status == 200u16
+                let raw_key: str = extract_api_key(body_text(created.clone()))
+                assert raw_key.len() > 20u64
+                let suffix: str = token_suffix_of(raw_key.clone())
+
+                // Never re-rendered: only name + suffix later.
+                let list_page: http.Response = http.call(http.Method.Get, "/settings/api-keys", cookie_headers(token.clone(), false))
+                assert list_page.status == 200u16
+                assert body_text(list_page).contains("CI runner")
+                assert body_text(list_page).contains(suffix.clone())
+                assert !body_text(list_page).contains(raw_key.clone())
+
+                // Revoke: gone from the list, flash confirms.
+                let toks: Vec<ApiToken> = try { list_tokens(db_path, 1i64)? } catch { _ => Vec.new() }
+                assert toks.len() == 1u64
+                let key_id: i64 = toks[0u64].id
+                let revoked: http.Response = http.call(http.Method.Post, "/settings/api-keys/${key_id}/revoke", cookie_headers(token.clone(), false), "")
+                assert revoked.status == 303u16
+                assert (revoked.header("Location") ?? "") == "/settings/api-keys"
+
+                let flash3: str = match http.Cookie.get(header_or(revoked, "Set-Cookie"), FLASH_COOKIE) {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let after: http.Response = http.call(http.Method.Get, "/settings/api-keys", "Cookie: fondasi_session=${token.clone()}; fondasi_flash=${flash3}")
+                assert after.status == 200u16
+                assert body_text(after).contains("API key revoked.")
+                assert body_text(after).contains("no keys yet")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
