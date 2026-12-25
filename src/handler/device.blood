@@ -27,7 +27,7 @@ fn gen_user_code() -> Option<str> needs { std.sys.Random } {
         let i: u64 = 0u64
         while i < 8u64 {
             if i == 4u64 { out.push("-") }
-            let idx: u64 = (raw[i] % 32u8).to_u64()
+            let idx: u64 = (raw[i] % 31u8).to_u64()
             out.push(alphabet[idx..idx + 1u64].clone())
             let _ = ab
             i = i + 1u64

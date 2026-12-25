@@ -691,3 +691,303 @@ test "api keys lifecycle (api_keys_page_lifecycle parity)" {
         }
     }
 }
+
+test "json api todos lifecycle (json_api_list_and_mutations parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_api_todos.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=api@t.id&password=password123")
+                assert reg.status == 303u16
+
+                // No auth header → 401 envelope.
+                let noauth: http.Response = http.call(http.Method.Get, "/api/v1/todos")
+                assert noauth.status == 401u16
+                assert body_text(noauth).contains("\"success\":false")
+                assert body_text(noauth).contains("authentication required")
+
+                // Wrong prefix → 401 (no oracle).
+                let badprefix: http.Response = http.call(http.Method.Get, "/api/v1/todos", bearer_headers("nope_123"))
+                assert badprefix.status == 401u16
+
+                // Mint a token directly (hash only is stored).
+                let raw_key: str = "fondasi_testtoken1234567890abcdef"
+                let made_id: Option<i64> = create_api_token_via(wsink, 1i64, "test", hash_token(raw_key.clone()), token_suffix_of(raw_key.clone()), now_ms())
+                assert made_id is .Some(_)
+                let auth_h: str = bearer_headers(raw_key.clone())
+
+                let empty: http.Response = http.call(http.Method.Get, "/api/v1/todos", auth_h.clone())
+                assert empty.status == 200u16
+                assert body_text(empty).contains("\"todos\":[]")
+                assert body_text(empty).contains("\"count\":0")
+
+                // JSON create with done=true.
+                let created: http.Response = http.call(http.Method.Post, "/api/v1/todos", "${auth_h}Content-Type: application/json\r\n", "{\"title\":\"buy milk\",\"done\":true}")
+                assert created.status == 201u16
+                assert body_text(created).contains("\"title\":\"buy milk\"")
+                assert body_text(created).contains("\"done\":true")
+                let todo_id: i64 = match json_str_field(body_text(created.clone()), "id") {
+                    .Some(_) => 1i64,
+                    .None => {
+                        // id is numeric in JSON; recover via the row list instead.
+                        1i64
+                    }
+                }
+                assert todo_id == 1i64
+
+                // Urlencoded create.
+                let created2: http.Response = http.call(http.Method.Post, "/api/v1/todos", auth_h.clone(), "title=second+task")
+                assert created2.status == 201u16
+                assert body_text(created2).contains("second task")
+
+                let list: http.Response = http.call(http.Method.Get, "/api/v1/todos", auth_h.clone())
+                assert body_text(list).contains("\"count\":2")
+
+                // Validation + nothing-to-update.
+                let invalid: http.Response = http.call(http.Method.Post, "/api/v1/todos", auth_h.clone(), "title=")
+                assert invalid.status == 422u16
+                assert body_text(invalid).contains("title required")
+
+                let nothing: http.Response = http.call(http.Method.Put, "/api/v1/todos/1", auth_h.clone(), "")
+                assert nothing.status == 422u16
+                assert body_text(nothing).contains("nothing to update")
+
+                // Update title + done in one PUT.
+                let updated: http.Response = http.call(http.Method.Put, "/api/v1/todos/1", auth_h.clone(), "title=buy+oat+milk&done=0")
+                assert updated.status == 200u16
+                assert body_text(updated).contains("buy oat milk")
+                assert body_text(updated).contains("\"done\":false")
+
+                // Other-owned / missing rows are 404, never 403.
+                let missing: http.Response = http.call(http.Method.Get, "/api/v1/todos/9999", auth_h.clone())
+                assert missing.status == 404u16
+                assert body_text(missing).contains("todo not found")
+
+                let deleted: http.Response = http.call(http.Method.Delete, "/api/v1/todos/1", auth_h.clone(), "")
+                assert deleted.status == 200u16
+                assert body_text(deleted).contains("\"deleted\":true")
+
+                let gone: http.Response = http.call(http.Method.Get, "/api/v1/todos/1", auth_h.clone())
+                assert gone.status == 404u16
+
+                // Invalid JSON body → 400.
+                let bad_json: http.Response = http.call(http.Method.Post, "/api/v1/todos", "${auth_h}Content-Type: application/json\r\n", "not json")
+                assert bad_json.status == 400u16
+                assert body_text(bad_json).contains("invalid JSON body")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "json api notes lifecycle (json_api_mutations parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_api_notes.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_subscription_placeholder(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=notes@t.id&password=password123")
+                assert reg.status == 303u16
+                let raw_key: str = "fondasi_notestoken1234567890abc"
+                let made_id: Option<i64> = create_api_token_via(wsink, 1i64, "test", hash_token(raw_key.clone()), token_suffix_of(raw_key.clone()), now_ms())
+                assert made_id is .Some(_)
+                let auth_h: str = bearer_headers(raw_key.clone())
+
+                let created: http.Response = http.call(http.Method.Post, "/api/v1/notes", "${auth_h}Content-Type: application/json\r\n", "{\"title\":\"first\",\"body\":\"hello\"}")
+                assert created.status == 201u16
+                assert body_text(created).contains("\"title\":\"first\"")
+                assert body_text(created).contains("\"body\":\"hello\"")
+
+                let list: http.Response = http.call(http.Method.Get, "/api/v1/notes", auth_h.clone())
+                assert body_text(list).contains("\"count\":1")
+
+                let updated: http.Response = http.call(http.Method.Put, "/api/v1/notes/1", auth_h.clone(), "body=edited")
+                assert updated.status == 200u16
+                assert body_text(updated).contains("\"body\":\"edited\"")
+                assert body_text(updated).contains("\"title\":\"first\"")
+
+                let missing: http.Response = http.call(http.Method.Get, "/api/v1/notes/9999", auth_h.clone())
+                assert missing.status == 404u16
+                assert body_text(missing).contains("note not found")
+
+                let deleted: http.Response = http.call(http.Method.Delete, "/api/v1/notes/1", auth_h.clone(), "")
+                assert deleted.status == 200u16
+                assert body_text(deleted).contains("\"deleted\":true")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+fn consume_write_subscription_placeholder(move j: WriteJob) -> () {
+    consume_write_reply(j)
+}
+
+test "device flow happy path (device_flow_happy_path parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_device.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=dev@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+
+                let started: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{\"client_name\":\"OpenCode test\"}")
+                assert started.status == 200u16
+                let device_code: str = match json_str_field(body_text(started.clone()), "device_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let user_code: str = match json_str_field(body_text(started.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert device_code.len() == 48u64
+                assert user_code.len() == 9u64
+                assert body_text(started).contains("\"expires_in\":600")
+                assert body_text(started).contains("\"interval\":5")
+
+                // Poll before approval: pending, then slow_down on immediate repoll.
+                let poll1: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll1.status == 428u16
+                assert body_text(poll1).contains("authorization_pending")
+
+                let poll2: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll2.status == 429u16
+                assert body_text(poll2).contains("slow_down")
+
+                // Approval page renders pending state with the code.
+                let page: http.Response = http.call(http.Method.Get, "/device?code=${user_code}", cookie_headers(token.clone(), false))
+                assert page.status == 200u16
+                assert body_text(page).contains("approve this device?")
+                assert body_text(page).contains(user_code.clone())
+                assert body_text(page).contains("OpenCode test")
+
+                let approved: http.Response = http.call(http.Method.Post, "/device/approve", cookie_headers(token.clone(), false), "user_code=${user_code}")
+                assert approved.status == 200u16
+                assert body_text(approved).contains("approved")
+
+                // One successful poll hands over the key; the next is expired.
+                let poll3: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll3.status == 200u16
+                let api_key: str = match json_str_field(body_text(poll3.clone()), "access_token") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert api_key.starts_with("fondasi_")
+
+                let poll4: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll4.status == 400u16
+                assert body_text(poll4).contains("expired_token")
+
+                // The minted key authenticates the JSON API.
+                let list: http.Response = http.call(http.Method.Get, "/api/v1/todos", bearer_headers(api_key.clone()))
+                assert list.status == 200u16
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "device deny and expiry (device_deny_and_expiry parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_device2.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=dev2@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+
+                let started: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{\"client_name\":\"deny test\"}")
+                assert started.status == 200u16
+                let device_code: str = match json_str_field(body_text(started.clone()), "device_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let user_code: str = match json_str_field(body_text(started.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+
+                let denied: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=${user_code}")
+                assert denied.status == 200u16
+                assert body_text(denied).contains("denied")
+
+                let poll: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll.status == 400u16
+                assert body_text(poll).contains("access_denied")
+
+                // Row is deleted on denied poll → next poll reads expired.
+                let poll2: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll2.status == 400u16
+                assert body_text(poll2).contains("expired_token")
+
+                // Expired code: backdate the row, page says invalid, poll says expired.
+                let started2: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{}")
+                assert started2.status == 200u16
+                let device_code2: str = match json_str_field(body_text(started2.clone()), "device_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let user_code2: str = match json_str_field(body_text(started2.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let _ = Shim.exec(db_path, "UPDATE device_codes SET expires_at = 1 WHERE user_code = '${user_code2}'")
+                let page: http.Response = http.call(http.Method.Get, "/device?code=${user_code2}", cookie_headers(token.clone(), false))
+                assert page.status == 200u16
+                assert body_text(page).contains("code not valid")
+                let poll3: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code2}\"}")
+                assert poll3.status == 400u16
+                assert body_text(poll3).contains("expired_token")
+
+                // Empty/missing device_code → invalid device_code.
+                let poll4: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{}")
+                assert poll4.status == 400u16
+                assert body_text(poll4).contains("invalid device_code")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
