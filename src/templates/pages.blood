@@ -95,6 +95,9 @@ fn auth_page(heading: str, description: str, action: str, submit: str, autocompl
     }
     text_field(mut b, "email", "", "email", "email", email, "email", email_ph, email_err)
     text_field(mut b, pw_label, pw_suffix, "password", "password", "", autocomplete, pw_ph, password_err)
+    if is_register {
+        text_field(mut b, "display name", "(optional)", "text", "name", "", "nickname", "Ada Lovelace", .None)
+    }
     if remember {
         b.raw_trusted("<label class='flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-muted-foreground select-none'><input type='checkbox' name='remember' value='1' class='h-4 w-4 shrink-0 rounded accent-foreground'/>remember me for 90 days</label>")
     }
