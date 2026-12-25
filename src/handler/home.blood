@@ -6,7 +6,7 @@ namespace fondasi_blood
 
 pub fn home_route(cfg: Config, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random } fails { DbError } {
     let (csrf, set_cookie) = ensure_csrf(req)
-    let page: http.SafeHtml = match current_user(cfg.db_path, req)? {
+    let page: html.Html = match current_user(cfg.db_path, req)? {
         .Some(user) => {
             let total: u64 = count_todos(cfg.db_path, user.id)?
             let open: u64 = count_open_todos(cfg.db_path, user.id)?

@@ -10,8 +10,9 @@ cannot parse:
   - `--push-state` / `--pop-state` (also inside -Wl, lists)
   - `-z nopack-relative-relocs` (also inside -Wl, lists)
   - `-march=x86` / `-mcpu=x86[_64]` -> `x86-64`
-Used with BLOOD_CPU=generic, which sidesteps Blood 0.0.22's lowerer
-rejecting every x86_64 target with "unknown CPU: 'x86'".
+Used with BLOOD_CPU=generic, which sidesteps the Blood lowerer bug
+(present in 0.0.22 and 0.0.23) rejecting every x86_64 target with
+"unknown CPU: 'x86'".
 """
 import subprocess, sys
 raw = sys.argv[1:]

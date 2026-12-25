@@ -50,7 +50,7 @@ pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.R
         }
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
-            let page: http.SafeHtml = login_page(csrf.clone(), read_flash(req), .Some("invalid email or password."), email)
+            let page: html.Html = login_page(csrf.clone(), read_flash(req), .Some("invalid email or password."), email)
             with_csrf_cookie(cfg, http.Response.html(401u16, page), set_cookie)
         }
     }
@@ -61,16 +61,16 @@ pub fn register_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: htt
     let password: str = form_field(pairs, "password")
     let (csrf, set_cookie) = ensure_csrf(req)
     if !valid_email(email.clone()) {
-        let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("enter a valid email address."), .None, email.clone())
+        let page: html.Html = register_page(csrf.clone(), read_flash(req), .Some("enter a valid email address."), .None, email.clone())
         return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
     }
     if !valid_password(password.clone()) {
-        let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .None, .Some("use at least 8 characters."), email.clone())
+        let page: html.Html = register_page(csrf.clone(), read_flash(req), .None, .Some("use at least 8 characters."), email.clone())
         return with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
     }
     match find_user_by_email(cfg.db_path, email.clone())? {
         .Some(_) => {
-            let page: http.SafeHtml = register_page(csrf.clone(), read_flash(req), .Some("that email is already registered."), .None, email.clone())
+            let page: html.Html = register_page(csrf.clone(), read_flash(req), .Some("that email is already registered."), .None, email.clone())
             with_csrf_cookie(cfg, http.Response.html(422u16, page), set_cookie)
         }
         .None => {

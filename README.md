@@ -5,7 +5,7 @@
 # fondasi-blood
 
 [![CI](https://github.com/maulanashalihin/fondasi-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/maulanashalihin/fondasi-blood/actions)
-[![Blood](https://img.shields.io/badge/blood-0.0.22%2B-red)](https://blood-lang.org)
+[![Blood](https://img.shields.io/badge/blood-0.0.23%2B-red)](https://blood-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-3.50.4-003B57?logo=sqlite)](https://www.sqlite.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -13,7 +13,7 @@ Production starter for small Blood web apps: auth + CRUD + SQLite in
 one static binary, one file. Blood sibling of
 [fondasi-rust](https://github.com/maulanashalihin/fondasi-rust) —
 `http.Exchange + WorkerLane + FFI SQLite shim (vendored amalgamation,
-no system libs) + HtmlBuf templates + argon2id`, enhanced partials
+no system libs) + html.Buffer templates + argon2id`, enhanced partials
 without JavaScript dependencies.
 
 **Deploy with prompts your AI agent follows.**
@@ -58,7 +58,7 @@ in year two.
   by tests*.
 - **Refactor with the checker watching.** Blood's ownership checker
   resolves every service call (`needs { Shim, ... }`) at compile
-  time, templates escape by construction (`HtmlBuf` → `SafeHtml`),
+  time, templates escape by construction (`html.Buffer` → `html.Html`),
   and SQL is typed shim calls — breaks surface at `blood check`,
   not in front of your users.
 - **Built for AI agents — and the humans prompting them.** `AGENTS.md`
@@ -86,7 +86,7 @@ Windows: Blood on Windows is experimental upstream — follow the
 [Windows guide](https://blood-lang.org), then run `fondasi setup --blood`
 and `fondasi new blood my-app` as above.
 
-One command installs the `fondasi` helper plus Blood v0.0.22+ via the
+One command installs the `fondasi` helper plus Blood v0.0.23+ via the
 official installer (`~/.blood/bin`). Refresh later with
 `fondasi setup --blood`; verify anytime with `fondasi doctor`.
 
@@ -103,7 +103,7 @@ official installer (`~/.blood/bin`). Refresh later with
   `PATH="$HOME/.blood/bin:$PATH"` manually.
 - Already have an older Blood? `fondasi setup --blood` updates it
   (`blood update`, falling back to the official installer). An existing
-  `~/.blood/toolchains/v0.0.22` also satisfies the check.
+  `~/.blood/toolchains/v0.0.23` also satisfies the check.
 </details>
 
 **Option B — GitHub template:** click **Use this template**, clone your
@@ -129,9 +129,9 @@ cd fondasi-blood && cp .env.example .env && ./scripts/dev.sh dev
 
 ### what to install (one-time)
 
-- Blood v0.0.22+ — `fondasi setup --blood`, or the official installer:
+- Blood v0.0.23+ — `fondasi setup --blood`, or the official installer:
   `curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`
-  (`scripts/dev.sh` prefers `~/.blood/toolchains/v0.0.22` when present)
+  (`scripts/dev.sh` prefers `~/.blood/toolchains/v0.0.23` when present)
 - git (`git --version`)
 - Clang 16+ (Linux) / Xcode Command Line Tools (macOS) — the SQLite
   amalgamation and Blood programs compile with Clang
@@ -196,7 +196,7 @@ What the agent must preserve (remind it if needed):
   the pre-paint theme boot snippet, covered by the CSP
   `'unsafe-inline'` allowance in `middleware/headers.blood`.)
 - React/Vue/Svelte samples **cannot** be pasted as-is — ask for the
-  *look* to be rebuilt as Blood `HtmlBuf` builders instead. Check the
+  *look* to be rebuilt as Blood `html.Buffer` builders instead. Check the
   sample's license first (avoid paid kits).
 
 ### 3. Ship it
@@ -239,7 +239,7 @@ Everything below works out of the box and is covered by tests:
   speaks the same protocol). Lists are paginated (`PER_PAGE=10`,
   `?page=N`, newest first; enhanced mutations return page 1) so
   response size stays bounded as data grows. Titles are escaped by
-  `http.HtmlBuf`; ownership is scoped in SQL, so another user's todo
+  `html.Buffer`; ownership is scoped in SQL, so another user's todo
   is a 404 by construction.
 - Health: `GET /health` is a static inline `ok` (liveness, answered
   by the reactor with no DB work); `GET /healthz` runs a real
@@ -278,7 +278,7 @@ Same fondasi DX and auth flows as fondasi-rust, rebuilt on Blood:
 |---|---|
 | ntex 4 (tokio backend) | Blood `http.Exchange` + `WorkerLane` (reactor-inline static, worker pool for DB routes) |
 | rusqlite (bundled) + per-worker read connections + single-writer group commit | FFI shim over vendored SQLite 3.50.4 amalgamation: thread-local connections, cached prepared statements, single group-commit writer actor |
-| askama (compiled, type-checked) | `http.HtmlBuf` builders → `SafeHtml` (escaped by construction) |
+| askama (compiled, type-checked) | `html.Buffer` builders → `html.Html` (escaped by construction) |
 | argon2 (RustCrypto, same PHC `$argon2id$v=19$m=65536,t=3,p=1`) | Blood `std.crypto` argon2id, same PHC params (swap point — upstream crypto is unaudited) |
 | Double-Submit-Cookie middleware (on, except `APP_ENV=dev`) | Same double-submit semantics (`fondasi_csrf` cookie vs field) |
 | session cookie | Same `fondasi_session` semantics (HttpOnly, SameSite=Lax, Secure iff prod) |
@@ -302,7 +302,7 @@ Same box (Apple M4), same protocol — full table under
 | Correctness & security | argon2id, CSRF/ratelimit/headers, auth E2E tested, CI green | same checklist, auth E2E tested, `cargo audit` in CI, CI green | same checklist (CSRF prod-only like Rust), auth E2E tested, CI green | Tie (Blood crypto is the labelled caveat) |
 | DX | `make dev-bg/status/logs`, air reload, scaffolder | `just dev-bg/status/logs`, watch reload, scaffolder | `./scripts/dev.sh dev-bg/status/logs`, agent-driven loop, `fondasi new blood` scaffolder | Tie |
 | Operability | local build + hash-verified upload, 0.27s swap measured | local build + hash-verified upload, 0.27s swap + `server.prev` live-tested | local release build + hash-verified upload via prompt, `server.prev` rollback in prompt | Tie |
-| Frontend | templ + HTMX partials, hashed manifest | askama + HTMX partials, hashed manifest | HtmlBuf + `data-enhance` partials (HTMX-compatible), embedded CSS/JS, no build step | Tradeoff |
+| Frontend | templ + HTMX partials, hashed manifest | askama + HTMX partials, hashed manifest | html.Buffer + `data-enhance` partials (HTMX-compatible), embedded CSS/JS, no build step | Tradeoff |
 | Performance | writes ~49k/s integrated | leads login/logout | leads healthz/home/todos/static/bench rows | Blood on DB rows, Rust on auth pages |
 | Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~24s fresh-clone build / ~20s rebuild, 3.5MB | Go builds, Blood ships smallest |
 | Maintainability | sqlc codegen; CI ~1 min | hand-written queries; CI ~9 min | hand-written shim queries; CI `check`+`test` in seconds | Tradeoff |
@@ -343,7 +343,7 @@ no `/bench/notes` in this app. Cold boot to first traffic measured
 > hashing here is textbook argon2id (RFC 9106 vector-tested), but
 > treat `src/auth/password.blood` as a labeled swap point if you need
 > audited crypto for a real launch. Blood itself is pre-alpha with no
-> compatibility promise before 1.0 — pin a v0.0.22+ toolchain.
+> compatibility promise before 1.0 — pin a v0.0.23+ toolchain.
 
 ## configuration
 
@@ -395,7 +395,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   └── form.blood        form parsing + partial-request detection
 ├── templates/
 │   ├── layout.blood      guest/auth/app shells + brand mark + icons
-│   └── pages.blood       home, auth pages, todos page/fragment, error (HtmlBuf → SafeHtml)
+│   └── pages.blood       home, auth pages, todos page/fragment, error (html.Buffer → html.Html)
 └── app_tests.blood http.call end-to-end suite
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
 docs/logo.svg         README logo (same artwork as the favicon, Blood-red slab)
@@ -519,7 +519,7 @@ anything is red — no manual SSH or `systemctl` from you, ever.
       upstream — decide consciously whether your launch can accept
       that, or swap `src/auth/password.blood`'s two crypto functions.
 - [ ] Blood itself is pre-alpha upstream (no compatibility promise
-      before 1.0): pin a v0.0.22+ toolchain and expect upgrade work.
+      before 1.0): pin a v0.0.23+ toolchain and expect upgrade work.
 - [ ] Restore drill: copy `app.db` aside, boot against the copy.
 - [ ] `./scripts/dev.sh test` green on the commit you deploy.
 
