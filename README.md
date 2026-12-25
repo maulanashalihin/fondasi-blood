@@ -49,7 +49,7 @@ parts up front, so the app is still cheap, secure, and easy to run
 in year two.
 
 - **One binary, one file.** No Node, no npm, no managed-database
-  bill. The app is a single 3.6MB binary; the database is a single
+  bill. The app is a single 3.5MB binary; the database is a single
   SQLite file. A $6 VPS runs it comfortably, and backup is copying
   one file.
 - **Safe out of the box.** argon2id passwords, CSRF on every form in
@@ -304,7 +304,7 @@ Same box (Apple M4), same protocol — full table under
 | Operability | local build + hash-verified upload, 0.27s swap measured | local build + hash-verified upload, 0.27s swap + `server.prev` live-tested | local release build + hash-verified upload via prompt, `server.prev` rollback in prompt | Tie |
 | Frontend | templ + HTMX partials, hashed manifest | askama + HTMX partials, hashed manifest | HtmlBuf + `data-enhance` partials (HTMX-compatible), embedded CSS/JS, no build step | Tradeoff |
 | Performance | writes ~49k/s integrated | leads login/logout | leads healthz/home/todos/static/bench rows | Blood on DB rows, Rust on auth pages |
-| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~20s release rebuild (amalgamation incl.), 3.6MB | Go builds, Blood ships smallest |
+| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~24s fresh-clone build / ~20s rebuild, 3.5MB | Go builds, Blood ships smallest |
 | Maintainability | sqlc codegen; CI ~1 min | hand-written queries; CI ~9 min | hand-written shim queries; CI `check`+`test` in seconds | Tradeoff |
 
 Bottom line: operations are at parity — pick by language and
