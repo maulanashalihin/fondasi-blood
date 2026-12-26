@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/static/favicon.svg" width="128" alt="fondasi-blood logo">
+  <img src="public/favicon.svg" width="128" alt="fondasi-blood logo">
 </p>
 
 # fondasi-blood
@@ -408,8 +408,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   └── pages/            one file per page (home, auth, todos, settings, device, error) + shared form helpers
 └── test_support.blood shared test helpers (unit tests colocate in module files)
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
-web/static/favicon.svg  favicon artwork + README logo (embedded as FAVICON_SVG, Blood-red slab)
-public/               hand-placed files served at /public/<name> (1-day cache; version filenames to bust)
+public/               hand-placed files served at /public/<name> (1-day cache; version filenames to bust; favicon.svg also embeds as FAVICON_SVG + README logo)
 justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
 prompts/            deploy-systemd.md, update-systemd.md

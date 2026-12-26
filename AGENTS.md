@@ -140,7 +140,7 @@ code structurally consistent.
    carry utilities, never palette classes for themed surfaces):
    `./scripts/dev.sh css` (needs bun) recompiles to
    `src/generated_css.blood` — committed, and CI drift-checks it.
-   `./scripts/dev.sh favicon` embeds `web/static/favicon.svg` the
+   `./scripts/dev.sh favicon` embeds `public/favicon.svg` the
    same way into `src/generated_favicon.blood` (single favicon
    source; edit the SVG file, never the generated const).
    Never hand-edit the generated file; custom CSS belongs in

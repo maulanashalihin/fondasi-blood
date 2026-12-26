@@ -22,7 +22,7 @@ def main() -> None:
         sys.exit(2)
     svg = pathlib.Path(sys.argv[1]).read_text()
     out = (
-        "/// GENERATED from web/static/favicon.svg by ./scripts/dev.sh favicon — do not\n"
+        "/// GENERATED from public/favicon.svg by ./scripts/dev.sh favicon — do not\n"
         "/// edit by hand. Served at /favicon.svg (and fingerprinted) via\n"
         "/// asset_path (see src/assets.blood).\n"
         "namespace fondasi_blood\n\n"

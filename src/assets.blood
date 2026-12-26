@@ -19,9 +19,9 @@
 namespace fondasi_blood
 
 // FAVICON_SVG lives in src/generated_favicon.blood (embedded from
-// web/static/favicon.svg by ./scripts/dev.sh favicon; committed, CI
+// public/favicon.svg by ./scripts/dev.sh favicon; committed, CI
 // drift-checked). Artwork identical to fondasi-rust's
-// web/static/favicon.svg (same 472 bytes) except the slab stroke:
+// public/favicon.svg (same 472 bytes) except the slab stroke:
 // Rust orange #F46623 becomes Blood red #FF0000 — the one deliberate
 // Blood-vs-Rust difference.
 

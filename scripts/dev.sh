@@ -15,7 +15,7 @@
 #   ./scripts/dev.sh coverage     reachability-coverage lcov (same report CI uploads to Codecov)
 #   ./scripts/dev.sh build        release binary -> .fondasi-blood/app
 #   ./scripts/dev.sh css          regenerate src/generated_css.blood (needs bun)
-#   ./scripts/dev.sh favicon      regenerate src/generated_favicon.blood from web/static/favicon.svg
+#   ./scripts/dev.sh favicon      regenerate src/generated_favicon.blood from public/favicon.svg
 #
 # .env is loaded automatically (parse-only; variables already set in the
 # real environment win over .env, so `PORT=9999 ./scripts/dev.sh dev-bg`
@@ -143,15 +143,15 @@ case "${1:-}" in
         "$BIN" &
         server_pid=$!
         trap 'kill "$server_pid" 2>/dev/null; wait "$server_pid" 2>/dev/null; exit 130' INT TERM
-        echo "dev: watching src/ + web/assets/input.css + web/static/favicon.svg for changes — Ctrl+C stops (server pid $server_pid)"
+        echo "dev: watching src/ + web/assets/input.css + public/favicon.svg for changes — Ctrl+C stops (server pid $server_pid)"
         while true; do
             sleep 2
-            if find src web/assets/input.css web/static/favicon.svg -newer "$marker" -type f 2>/dev/null | grep -q .; then
+            if find src web/assets/input.css public/favicon.svg -newer "$marker" -type f 2>/dev/null | grep -q .; then
                 echo "--- changes detected, rebuilding ---"
                 if { [ web/assets/input.css -nt "$marker" ] || find src/templates -newer "$marker" -type f 2>/dev/null | grep -q .; } && command -v bun >/dev/null 2>&1; then
                     ./scripts/dev.sh css >/dev/null 2>&1 || echo "css regen failed — keeping the committed stylesheet" >&2
                 fi
-                if [ web/static/favicon.svg -nt "$marker" ]; then
+                if [ public/favicon.svg -nt "$marker" ]; then
                     ./scripts/dev.sh favicon >/dev/null 2>&1 || echo "favicon regen failed — keeping the committed favicon const" >&2
                 fi
                 touch "$marker"
@@ -280,9 +280,9 @@ case "${1:-}" in
         python3 scripts/gen_css_blood.py "$STATE/app.css" src/generated_css.blood
         ;;
     favicon)
-        # Embed web/static/favicon.svg (single-source favicon artwork)
+        # Embed public/favicon.svg (single-source favicon artwork)
         # into the committed FAVICON_SVG const. No toolchain needed.
-        python3 scripts/gen_favicon_blood.py web/static/favicon.svg src/generated_favicon.blood
+        python3 scripts/gen_favicon_blood.py public/favicon.svg src/generated_favicon.blood
         ;;
     *)
         echo "usage: scripts/dev.sh dev|dev-bg|status|logs|restart|stop|reset|guard|smoke|url|check|test|coverage|build|css|favicon" >&2

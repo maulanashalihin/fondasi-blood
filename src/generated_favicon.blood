@@ -1,4 +1,4 @@
-/// GENERATED from web/static/favicon.svg by ./scripts/dev.sh favicon — do not
+/// GENERATED from public/favicon.svg by ./scripts/dev.sh favicon — do not
 /// edit by hand. Served at /favicon.svg (and fingerprinted) via
 /// asset_path (see src/assets.blood).
 namespace fondasi_blood
