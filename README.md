@@ -383,7 +383,8 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   ├── router.blood  FondasiRoutes (Exchange) + FondasiWorker (WorkerHandler) + FondasiAppTest: the single route registry + thin dispatch + auth rate limit
 │   ├── home.blood    / + /health + /healthz (DB ping) + /static/*
 │   ├── auth.blood    /login, /register, /logout handlers
-│   └── todos.blood   /todos* handlers (paginated page, create, toggle, delete)
+│   ├── todos.blood   /todos* handlers (paginated page, create, toggle, delete)
+│   └── *_tests.blood http.call e2e suites per area (auth/todos/api/device/router)
 ├── db/
 │   ├── ffi.blood         shareable Shim extern service (all SQLite C ops) + DbError
 │   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db() (checksum-tracked)
@@ -403,7 +404,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ├── templates/
 │   ├── layout.blood      guest/auth/app shells + brand mark + icons
 │   └── pages.blood       home, auth pages, todos page/fragment, error (html.Buffer → html.Html)
-└── app_tests.blood http.call end-to-end suite
+└── test_support.blood shared test helpers (unit tests colocate in module files)
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
 web/static/favicon.svg  favicon artwork + README logo (embedded as FAVICON_SVG, Blood-red slab)
 justfile            thin wrapper over scripts/dev.sh
@@ -478,8 +479,9 @@ Same steps every time (example: posts):
    `BodyPlan.Worker` for DB routes, inline only for static/health).
    GET renders the full page; enhanced POSTs return
    `todo_list_fragment`-style partials when `wants_partial(req)`.
-5. **Tests**: extend `src/app_tests.blood` following the register →
-   act → assert pattern.
+5. **Tests**: unit test at the bottom of the module it exercises;
+   e2e in `src/handler/<area>_tests.blood` following the register →
+   act → assert pattern (helpers in `src/test_support.blood`).
 6. **Verify**: `./scripts/dev.sh check && ./scripts/dev.sh test`,
    then click through it (restart the bg server to pick up changes —
    `dev-bg` rebuilds on every start).

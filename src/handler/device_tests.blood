@@ -1,0 +1,300 @@
+/// Device-flow end-to-end tests (RFC 8628 start/poll/approve/deny and
+/// the /device page states) through the FondasiAppTest lane
+/// (`http.call`). Shared helpers live in src/test_support.blood.
+namespace fondasi_blood
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "device flow happy path (device_flow_happy_path parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_device.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=dev@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+
+                let started: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{\"client_name\":\"OpenCode test\"}")
+                assert started.status == 200u16
+                let device_code: str = match json_str_field(body_text(started.clone()), "device_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let user_code: str = match json_str_field(body_text(started.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert device_code.len() == 48u64
+                assert user_code.len() == 9u64
+                assert body_text(started).contains("\"expires_in\":600")
+                assert body_text(started).contains("\"interval\":5")
+
+                // Poll before approval: pending, then slow_down on immediate repoll.
+                let poll1: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll1.status == 428u16
+                assert body_text(poll1).contains("authorization_pending")
+
+                let poll2: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll2.status == 429u16
+                assert body_text(poll2).contains("slow_down")
+
+                // Approval page renders pending state with the code.
+                let page: http.Response = http.call(http.Method.Get, "/device?code=${user_code}", cookie_headers(token.clone(), false))
+                assert page.status == 200u16
+                assert body_text(page).contains("approve this device?")
+                assert body_text(page).contains(user_code.clone())
+                assert body_text(page).contains("OpenCode test")
+
+                let approved: http.Response = http.call(http.Method.Post, "/device/approve", cookie_headers(token.clone(), false), "user_code=${user_code}")
+                assert approved.status == 200u16
+                assert body_text(approved).contains("approved")
+
+                // One successful poll hands over the key; the next is expired.
+                let poll3: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll3.status == 200u16
+                let api_key: str = match json_str_field(body_text(poll3.clone()), "access_token") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert api_key.starts_with("fondasi_")
+
+                let poll4: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll4.status == 400u16
+                assert body_text(poll4).contains("expired_token")
+
+                // The minted key authenticates the JSON API.
+                let list: http.Response = http.call(http.Method.Get, "/api/v1/todos", bearer_headers(api_key.clone()))
+                assert list.status == 200u16
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "device deny and expiry (device_deny_and_expiry parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_device2.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=dev2@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+
+                let started: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{\"client_name\":\"deny test\"}")
+                assert started.status == 200u16
+                let device_code: str = match json_str_field(body_text(started.clone()), "device_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let user_code: str = match json_str_field(body_text(started.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+
+                let denied: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=${user_code}")
+                assert denied.status == 200u16
+                assert body_text(denied).contains("denied")
+
+                let poll: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll.status == 400u16
+                assert body_text(poll).contains("access_denied")
+
+                // Row is deleted on denied poll → next poll reads expired.
+                let poll2: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code}\"}")
+                assert poll2.status == 400u16
+                assert body_text(poll2).contains("expired_token")
+
+                // Expired code: backdate the row, page says invalid, poll says expired.
+                let started2: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{}")
+                assert started2.status == 200u16
+                let device_code2: str = match json_str_field(body_text(started2.clone()), "device_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let user_code2: str = match json_str_field(body_text(started2.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let _ = Shim.exec(db_path, "UPDATE device_codes SET expires_at = 1 WHERE user_code = '${user_code2}'")
+                let page: http.Response = http.call(http.Method.Get, "/device?code=${user_code2}", cookie_headers(token.clone(), false))
+                assert page.status == 200u16
+                assert body_text(page).contains("code not valid")
+                let poll3: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{\"device_code\":\"${device_code2}\"}")
+                assert poll3.status == 400u16
+                assert body_text(poll3).contains("expired_token")
+
+                // Empty/missing device_code → invalid device_code.
+                let poll4: http.Response = http.call(http.Method.Post, "/api/v1/device/token", "Content-Type: application/json\r\n", "{}")
+                assert poll4.status == 400u16
+                assert body_text(poll4).contains("invalid device_code")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "device page states and edges (device parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_device_states.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=devstate@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+
+                let anon_page: http.Response = http.call(http.Method.Get, "/device?code=ABCD-2345")
+                assert anon_page.status == 303u16
+                assert (anon_page.header("Location") ?? "") == "/login?next=/device"
+                let anon_approve: http.Response = http.call(http.Method.Post, "/device/approve", "", "user_code=ABCD-2345")
+                assert anon_approve.status == 303u16
+                assert (anon_approve.header("Location") ?? "") == "/login?next=/device"
+
+                let started: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\nUser-Agent: EdgeAgent/1.0\r\n", "{\"client_name\":\"Edge CLI\"}")
+                assert started.status == 200u16
+                let user_code: str = match json_str_field(body_text(started.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert user_code.len() == 9u64
+
+                // Untrusted: proxy headers are ignored, UA is recorded.
+                let row1: Option<DeviceCode> = try { find_device_by_user_code(db_path, user_code.clone())? } catch { _ => .None }
+                match row1 {
+                    .Some(d) => {
+                        assert d.client_ip == ""
+                        assert d.user_agent == "EdgeAgent/1.0"
+                        assert d.client_name == "Edge CLI"
+                    }
+                    .None => assert false,
+                }
+
+                let no_code: http.Response = http.call(http.Method.Get, "/device", cookie_headers(token.clone(), false))
+                assert no_code.status == 200u16
+                assert body_text(no_code).contains("code not valid")
+                let bogus_page: http.Response = http.call(http.Method.Get, "/device?code=ZZZZ-9999", cookie_headers(token.clone(), false))
+                assert body_text(bogus_page).contains("code not valid")
+
+                // Lowercase dashless codes resolve to the pending page.
+                let lowered: str = ""
+                for ch: u32 in user_code.clone().chars() {
+                    if ch >= 65u32 && ch <= 90u32 {
+                        lowered.push_char(std.text.Char(ch + 32u32))
+                    } else if ch != 45u32 {
+                        lowered.push_char(std.text.Char(ch))
+                    }
+                }
+                let pending: http.Response = http.call(http.Method.Get, "/device?code=${lowered}", cookie_headers(token.clone(), false))
+                assert pending.status == 200u16
+                let pending_body: str = body_text(pending)
+                assert pending_body.contains("approve this device?")
+                assert pending_body.contains("Edge CLI")
+                assert pending_body.contains("EdgeAgent/1.0")
+                assert pending_body.contains("just now")
+                assert pending_body.contains("10 min")
+
+                let bogus_approve: http.Response = http.call(http.Method.Post, "/device/approve", cookie_headers(token.clone(), false), "user_code=NOPE-0000")
+                assert bogus_approve.status == 200u16
+                assert body_text(bogus_approve).contains("code not valid")
+
+                let approved: http.Response = http.call(http.Method.Post, "/device/approve", cookie_headers(token.clone(), false), "user_code=${user_code.clone()}")
+                assert approved.status == 200u16
+                assert body_text(approved.clone()).contains("the agent can now collect")
+
+                // Re-approve and deny-after-approve both render approved.
+                let reapprove: http.Response = http.call(http.Method.Post, "/device/approve", cookie_headers(token.clone(), false), "user_code=${user_code.clone()}")
+                assert body_text(reapprove.clone()).contains("the agent can now collect")
+                let deny_approved: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=${user_code.clone()}")
+                assert body_text(deny_approved.clone()).contains("the agent can now collect")
+
+                // Deny a fresh code; denying again still renders denied.
+                let started2: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\n", "{}")
+                assert started2.status == 200u16
+                let user_code2: str = match json_str_field(body_text(started2.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let denied: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=${user_code2.clone()}")
+                assert body_text(denied.clone()).contains("this device login was denied")
+                let redenied: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=${user_code2.clone()}")
+                assert body_text(redenied.clone()).contains("this device login was denied")
+                let bogus_deny: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=NOPE-0000")
+                assert body_text(bogus_deny).contains("code not valid")
+            }
+            let trust_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: true, enable_json_api: false, access_log: "off" }
+            provide { FondasiAppTest(trust_cfg, wsink) } {
+                let s1: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\nCF-Connecting-IP: 203.0.113.9\r\n", "{}")
+                assert s1.status == 200u16
+                let uc1: str = match json_str_field(body_text(s1.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let r1: Option<DeviceCode> = try { find_device_by_user_code(db_path, uc1)? } catch { _ => .None }
+                match r1 {
+                    .Some(d) => assert d.client_ip == "203.0.113.9",
+                    .None => assert false,
+                }
+
+                let s2: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\nX-Forwarded-For: 198.51.100.7, 10.0.0.1\r\n", "{}")
+                assert s2.status == 200u16
+                let uc2: str = match json_str_field(body_text(s2.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let r2: Option<DeviceCode> = try { find_device_by_user_code(db_path, uc2)? } catch { _ => .None }
+                match r2 {
+                    .Some(d) => assert d.client_ip == "198.51.100.7",
+                    .None => assert false,
+                }
+
+                let s3: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\nCF-Connecting-IP: \r\nX-Forwarded-For: 198.51.100.8\r\n", "{}")
+                assert s3.status == 200u16
+                let uc3: str = match json_str_field(body_text(s3.clone()), "user_code") {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                let r3: Option<DeviceCode> = try { find_device_by_user_code(db_path, uc3)? } catch { _ => .None }
+                match r3 {
+                    .Some(d) => assert d.client_ip == "198.51.100.8",
+                    .None => assert false,
+                }
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

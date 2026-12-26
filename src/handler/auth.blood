@@ -220,3 +220,33 @@ pub fn logout_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.
     let resp: http.Response = with_cookie(redirect303("/"), clear_cookie_header(cfg, SESSION_COOKIE))
     with_flash(cfg, resp, "info", "Logged out.")
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "safe next property (safe_next_property_never_escapes parity)" {
+    for evil: str in ["https://evil.com", "//evil.com", "///evil.com", "", "   ", "relative/path", "/has space", "/back\\slash"] {
+        assert safe_next(evil.clone()) == "/todos"
+    }
+    let with_tab: str = "/has"
+    with_tab.push_char(std.text.Char(9u32))
+    with_tab.push("tab")
+    assert safe_next(with_tab) == "/todos"
+    let with_del: str = "/a"
+    with_del.push_char(std.text.Char(127u32))
+    with_del.push("b")
+    assert safe_next(with_del) == "/todos"
+    assert safe_next("/todos") == "/todos"
+    assert safe_next("/") == "/"
+    assert safe_next("/admin") == "/admin"
+    assert safe_next("/todos?page=2&x=1") == "/todos?page=2&x=1"
+    assert safe_next("  /profile  ") == "/profile"
+    assert safe_next("/%5cevil") == "/%5cevil"
+
+    assert next_field("/admin") == "/admin"
+    assert next_field("/todos") == ""
+    assert next_field("//evil.com") == ""
+    assert login_redirect("/admin") == "/login?next=/admin"
+    assert login_redirect("/todos") == "/login"
+    assert login_redirect("//evil.com") == "/login"
+    assert login_redirect("/todos?page=2") == "/login?next=/todos?page=2"
+}

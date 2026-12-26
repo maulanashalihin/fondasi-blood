@@ -1,0 +1,718 @@
+/// Router/shell end-to-end tests (home, health, static contract,
+/// security headers, CSRF, bench gating, shell rendering, broken-DB
+/// behavior, auth rate limiter) through the FondasiAppTest lane
+/// (`http.call`). Shared helpers live in src/test_support.blood.
+namespace fondasi_blood
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "home, health and static assets respond" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_home.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let home: http.Response = http.call(http.Method.Get, "/")
+                assert home.status == 200u16
+                let home_body: str = body_text(home)
+                assert home_body.contains("server-rendered Blood apps")
+                assert home_body.contains(asset_path("app", "js", APP_JS))
+                assert home_body.contains(asset_path("theme", "js", THEME_JS))
+                assert home_body.contains(asset_path("app", "css", APP_CSS))
+                assert home_body.contains("htmx.org@2.0.4")
+                assert home_body.contains("alpinejs@3.17.5")
+
+                let health: http.Response = http.call(http.Method.Get, "/health")
+                assert health.status == 200u16
+                assert body_text(health) == "ok\n"
+
+                let css: http.Response = http.call(http.Method.Get, asset_path("app", "css", APP_CSS))
+                assert css.status == 200u16
+                assert body_text(css).contains("--background")
+                assert body_text(css).contains("--primary")
+                assert body_text(css).contains(".dark")
+                assert body_text(css).contains(".beui-sidebar-link")
+                assert body_text(css).contains(".beui-toast-in")
+                assert header_or(css, "Cache-Control").contains("immutable")
+
+                let js: http.Response = http.call(http.Method.Get, asset_path("app", "js", APP_JS))
+                assert js.status == 200u16
+                assert body_text(js).contains("fondasiShell")
+                assert body_text(js).contains("alpine:init")
+                assert body_text(js).contains("htmx:configRequest")
+                assert header_or(js, "Cache-Control").contains("immutable")
+
+                let theme: http.Response = http.call(http.Method.Get, asset_path("theme", "js", THEME_JS))
+                assert theme.status == 200u16
+                assert body_text(theme).contains("fondasi-theme")
+                assert header_or(theme, "Cache-Control").contains("immutable")
+
+                let favicon: http.Response = http.call(http.Method.Get, "/favicon.svg")
+                assert favicon.status == 200u16
+                let favicon_body: str = body_text(favicon)
+                assert favicon_body.contains("<svg")
+
+                let static_favicon: http.Response = http.call(http.Method.Get, asset_path("favicon", "svg", FAVICON_SVG))
+                assert static_favicon.status == 200u16
+                assert body_text(static_favicon) == favicon_body
+                assert header_or(static_favicon, "Cache-Control").contains("immutable")
+
+                let healthz: http.Response = http.call(http.Method.Get, "/healthz")
+                assert healthz.status == 200u16
+                assert body_text(healthz) == "ok"
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "healthz json envelope (healthz_ok + health_json parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_healthz.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let plain: http.Response = http.call(http.Method.Get, "/healthz")
+                assert plain.status == 200u16
+                assert body_text(plain) == "ok"
+
+                let json_q: http.Response = http.call(http.Method.Get, "/healthz?format=json")
+                assert json_q.status == 200u16
+                assert body_text(json_q).contains("\"status\":\"ok\"")
+                assert body_text(json_q).contains("\"env\":\"dev\"")
+                assert body_text(json_q).contains("\"uptime\":\"")
+
+                let json_accept: http.Response = http.call(http.Method.Get, "/healthz", "Accept: application/json\r\n")
+                assert json_accept.status == 200u16
+                assert body_text(json_accept).contains("\"status\":\"ok\"")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "security.txt and favicon.ico (not_found_and_security_txt parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_misc.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let sec: http.Response = http.call(http.Method.Get, "/.well-known/security.txt")
+                assert sec.status == 200u16
+                assert body_text(sec).contains("Contact: https://github.com/maulanashalihin/fondasi-blood/security/advisories/new")
+                assert body_text(sec).contains("Expires: 2030-01-01T00:00:00Z")
+                assert header_or(sec, "Cache-Control").contains("max-age=3600")
+
+                let ico: http.Response = http.call(http.Method.Get, "/favicon.ico")
+                assert ico.status == 200u16
+                assert body_text(ico).starts_with("<svg")
+
+                let missing: http.Response = http.call(http.Method.Get, "/no-such-page")
+                assert missing.status == 404u16
+
+                let bad_asset: http.Response = http.call(http.Method.Get, "/static/app.deadbeef.css")
+                assert bad_asset.status == 404u16
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "prod csrf field and header token (prod_csrf + prod_csrf_header_token parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_csrf.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            provide { FondasiAppTest(prod_cfg.clone(), wsink) } {
+                match hash_password("password123") {
+                    .Some(hash) => {
+                        let made: Option<User> = create_user_via(wsink, "ada@example.com", hash, "", now_ms())
+                        assert made is .Some(_)
+                    }
+                    .None => assert false,
+                }
+                let page: http.Response = http.call(http.Method.Get, "/login")
+                assert page.status == 200u16
+                let csrf: str = match http.Cookie.get(header_or(page, "Set-Cookie"), CSRF_COOKIE) {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert csrf.len() == 64u64
+
+                // No token anywhere → 400.
+                let bare: http.Response = http.call(http.Method.Post, "/login", "", "email=ada@example.com&password=password123")
+                assert bare.status == 400u16
+
+                // Field token → through.
+                let field: http.Response = http.call(http.Method.Post, "/login", "Cookie: fondasi_csrf=${csrf}\r\n", "email=ada@example.com&password=password123&csrf_token=${csrf}")
+                assert field.status == 303u16
+
+                // Header token (htmx:configRequest path) → through.
+                let header: http.Response = http.call(http.Method.Post, "/login", "Cookie: fondasi_csrf=${csrf}\r\nX-CSRF-Token: ${csrf}\r\n", "email=ada@example.com&password=password123")
+                assert header.status == 303u16
+
+                // Wrong header token → 400.
+                let wrong: http.Response = http.call(http.Method.Post, "/login", "Cookie: fondasi_csrf=${csrf}\r\nX-CSRF-Token: deadbeefdeadbeef\r\n", "email=ada@example.com&password=password123")
+                assert wrong.status == 400u16
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "bench harness gated by ENABLE_BENCH (bench parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_bench.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let off: http.Response = http.call(http.Method.Get, "/bench/notes")
+                assert off.status == 404u16
+            }
+            let bench_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: true, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            provide { FondasiAppTest(bench_cfg, wsink) } {
+                // Seed user id 1 (bench rows are user_id=1 by design).
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=bench@t.id&password=password123")
+                assert reg.status == 303u16
+
+                let empty: http.Response = http.call(http.Method.Get, "/bench/notes")
+                assert empty.status == 200u16
+                assert body_text(empty).contains("\"data\":[]")
+
+                let created: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"bench note\",\"body\":\"lorem ipsum\"}")
+                assert created.status == 201u16
+                assert body_text(created).contains("\"data\":{\"id\":")
+
+                let listed: http.Response = http.call(http.Method.Get, "/bench/notes")
+                assert listed.status == 200u16
+                assert body_text(listed).contains("bench note")
+
+                let invalid: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"\",\"body\":\"x\"}")
+                assert invalid.status == 422u16
+                assert body_text(invalid).contains("\"error\":\"title required\"")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "session expiry enforced and boot purge sweeps (purge parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_purge.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=purge@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                let ok_page: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert ok_page.status == 200u16
+
+                let _ = Shim.exec(db_path, "UPDATE sessions SET expires_at = 1")
+                let expired: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert expired.status == 303u16
+
+                purge_expired(db_path)
+                let out: Vec<i64> = [0i64]
+                let rc: i32 = Shim.query_int(db_path, "SELECT COUNT(*) FROM sessions", mut out)
+                assert rc == 0
+                assert out[0u64] == 0i64
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "security headers, request id and cache contract (security/requestid/cache parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_security.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let home: http.Response = http.call(http.Method.Get, "/")
+                assert home.status == 200u16
+                assert header_or(home.clone(), "X-Content-Type-Options") == "nosniff"
+                assert header_or(home.clone(), "X-Frame-Options") == "DENY"
+                assert header_or(home.clone(), "Referrer-Policy") == "same-origin"
+                let csp: str = header_or(home.clone(), "Content-Security-Policy")
+                assert csp.contains("default-src 'self'")
+                assert csp.contains("https://unpkg.com")
+                assert csp.contains("'unsafe-eval'")
+                assert csp.contains("frame-ancestors 'none'")
+                assert header_or(home.clone(), "Strict-Transport-Security") == ""
+                assert header_or(home.clone(), "Content-Type").contains("text/html")
+                assert !header_or(home.clone(), "Cache-Control").contains("immutable")
+                assert header_or(home.clone(), "X-Request-ID").len() == 64u64
+
+                let with_id: http.Response = http.call(http.Method.Get, "/", "X-Request-ID: test-req-123\r\n")
+                assert header_or(with_id, "X-Request-ID") == "test-req-123"
+
+                // Machine responses carry the same security headers.
+                let api_anon: http.Response = http.call(http.Method.Get, "/api/v1/todos")
+                assert api_anon.status == 401u16
+                assert header_or(api_anon.clone(), "X-Content-Type-Options") == "nosniff"
+                assert header_or(api_anon, "Content-Type").contains("application/json")
+
+                // Unmatched routes still get security headers (App lane).
+                let missing: http.Response = http.call(http.Method.Get, "/no-such-page")
+                assert missing.status == 404u16
+                assert header_or(missing, "X-Content-Type-Options") == "nosniff"
+
+                // Dev cookies are not Secure (Secure is tied to prod).
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=sec@t.id&password=password123")
+                assert reg.status == 303u16
+                assert !header_or(reg, "Set-Cookie").contains("Secure")
+            }
+            let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            provide { FondasiAppTest(prod_cfg.clone(), wsink) } {
+                let page: http.Response = http.call(http.Method.Get, "/login")
+                assert page.status == 200u16
+                assert header_or(page.clone(), "Strict-Transport-Security").contains("max-age=31536000")
+                let csrf: str = match http.Cookie.get(header_or(page, "Set-Cookie"), CSRF_COOKIE) {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert csrf.len() == 64u64
+                let reg: http.Response = http.call(http.Method.Post, "/register", "Cookie: fondasi_csrf=${csrf}\r\n", "email=prodsec@t.id&password=password123&csrf_token=${csrf}")
+                assert reg.status == 303u16
+                assert header_or(reg, "Set-Cookie").contains("Secure")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "static contract, traversal and events lane (static parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_static.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let css: http.Response = http.call(http.Method.Get, asset_path("app", "css", APP_CSS))
+                assert header_or(css, "Content-Type").contains("text/css")
+                let js: http.Response = http.call(http.Method.Get, asset_path("app", "js", APP_JS))
+                assert header_or(js, "Content-Type").contains("application/javascript")
+                let theme: http.Response = http.call(http.Method.Get, asset_path("theme", "js", THEME_JS))
+                assert header_or(theme, "Content-Type").contains("application/javascript")
+
+                let favicon: http.Response = http.call(http.Method.Get, "/favicon.svg")
+                assert header_or(favicon.clone(), "Content-Type").contains("image/svg+xml")
+                assert header_or(favicon.clone(), "Cache-Control").contains("max-age=3600")
+                assert !header_or(favicon, "Cache-Control").contains("immutable")
+
+                let ico: http.Response = http.call(http.Method.Get, "/favicon.ico")
+                assert header_or(ico.clone(), "Content-Type").contains("image/svg+xml")
+                assert header_or(ico, "Cache-Control").contains("immutable")
+
+                let sec: http.Response = http.call(http.Method.Get, "/.well-known/security.txt")
+                assert header_or(sec, "Content-Type").contains("text/plain")
+
+                // Plain (unfingerprinted) asset names are not routes.
+                let plain_css: http.Response = http.call(http.Method.Get, "/static/app.css")
+                assert plain_css.status == 404u16
+
+                // Traversal never resolves to a file or a route.
+                let trav: http.Response = http.call(http.Method.Get, "/static/../src/main.blood")
+                assert trav.status == 404u16
+                assert !body_text(trav).contains("namespace fondasi_blood")
+                let trav2: http.Response = http.call(http.Method.Get, "/static/%2e%2e%2fmain.blood")
+                assert trav2.status == 404u16
+                assert !body_text(trav2).contains("namespace fondasi_blood")
+
+                // /events streams only on the Exchange lane; App lane 404s.
+                let events: http.Response = http.call(http.Method.Get, "/events")
+                assert events.status == 404u16
+
+                // Wrong method on a known path is a 405 from the router.
+                let wrong_method: http.Response = http.call(http.Method.Delete, "/login")
+                assert wrong_method.status == 405u16
+
+                // Session cookie variants are all anonymous.
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=stat@t.id&password=password123")
+                assert reg.status == 303u16
+                let other_cookie: http.Response = http.call(http.Method.Get, "/todos", "Cookie: other=1")
+                assert other_cookie.status == 303u16
+                let empty_cookie: http.Response = http.call(http.Method.Get, "/todos", "Cookie: fondasi_session=")
+                assert empty_cookie.status == 303u16
+                let unknown_cookie: http.Response = http.call(http.Method.Get, "/todos", "Cookie: fondasi_session=unknown-token-value")
+                assert unknown_cookie.status == 303u16
+
+                // CSRF cookie echo: a presented token is reused, not re-set;
+                // an empty one is replaced with a fresh token.
+                let echo: http.Response = http.call(http.Method.Get, "/login", "Cookie: fondasi_csrf=knowntoken123456")
+                assert echo.status == 200u16
+                assert body_text(echo.clone()).contains("knowntoken123456")
+                assert !header_or(echo, "Set-Cookie").contains("fondasi_csrf")
+                let fresh: http.Response = http.call(http.Method.Get, "/login", "Cookie: fondasi_csrf=")
+                assert fresh.status == 200u16
+                let fresh_val: str = match http.Cookie.get(header_or(fresh, "Set-Cookie"), CSRF_COOKIE) {
+                    .Some(v) => v,
+                    .None => "".clone(),
+                }
+                assert fresh_val.len() == 64u64
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "shell rendering contracts (theme_toggle/nav/forms/display-name parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_shell.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                // Guest shell carries the theme toggle.
+                let anon_home: http.Response = http.call(http.Method.Get, "/")
+                assert anon_home.status == 200u16
+                assert body_text(anon_home.clone()).contains("theme-toggle")
+                assert body_text(anon_home).contains("dark:hidden")
+
+                // Auth forms opt out of native validation (server errors render).
+                let login_page: http.Response = http.call(http.Method.Get, "/login")
+                assert body_text(login_page).contains("novalidate")
+                let register_page: http.Response = http.call(http.Method.Get, "/register")
+                assert body_text(register_page).contains("novalidate")
+
+                // Register with a display name; stats reflect real counts.
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@shell.id&password=password123&name=Ada+Lovelace")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                assert token.len() == 64u64
+                let t1: Option<Todo> = create_todo_via(wsink, "one", 1i64, now_ms())
+                assert t1 is .Some(_)
+                let t2: Option<Todo> = create_todo_via(wsink, "two", 1i64, now_ms())
+                assert t2 is .Some(_)
+                let n1: Option<Note> = create_note_via(wsink, "note one", "", 1i64, now_ms())
+                assert n1 is .Some(_)
+
+                let home: http.Response = http.call(http.Method.Get, "/", cookie_headers(token.clone(), false))
+                assert home.status == 200u16
+                let home_body: str = body_text(home.clone())
+                assert home_body.contains("welcome back")
+                assert home_body.contains("Ada Lovelace")
+                assert home_body.contains("Account: Ada Lovelace")
+                assert home_body.contains(">2</span>")
+                assert home_body.contains(">1</span>")
+                assert home_body.contains("aria-current=\"page\"")
+                assert !home_body.contains("href=\"/admin\"")
+
+                // Nav marks the current page on sub-pages too.
+                let todos_page: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert body_text(todos_page.clone()).contains("data-active=\"true\"")
+                let profile_page: http.Response = http.call(http.Method.Get, "/profile", cookie_headers(token.clone(), false))
+                assert body_text(profile_page).contains("data-active=\"true\"")
+
+                // Promoting to admin surfaces the admin links.
+                let _ = Shim.exec(db_path, "UPDATE users SET role='admin' WHERE id = 1")
+                let admin_visible: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert body_text(admin_visible).contains("href=\"/admin\"")
+
+                // Over-long display names truncate at 60 chars on register.
+                let long_name: str = ""
+                let k: u64 = 0u64
+                while k < 70u64 {
+                    long_name.push("x")
+                    k = k + 1u64
+                }
+                let reg2: http.Response = http.call(http.Method.Post, "/register", "", "email=long@shell.id&password=password123&name=${long_name}")
+                assert reg2.status == 303u16
+                let found: Option<User> = try { find_user_by_email(db_path, "long@shell.id")? } catch { _ => .None }
+                match found {
+                    .Some(u) => assert u.name.len() == 60u64,
+                    .None => assert false,
+                }
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "flash toast rendering (flash_toast_call_maps_kinds parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_flash.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let csrf_part: str = "fondasi_csrf=knowntoken123456; "
+
+                let ok_flash: str = b64_encode("success|Profile updated.")
+                let ok_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=${ok_flash}")
+                assert ok_page.status == 200u16
+                let ok_body: str = body_text(ok_page.clone())
+                assert ok_body.contains("kind:'success'")
+                assert ok_body.contains("title:'Done'")
+                assert ok_body.contains("description:'Profile updated.'")
+                assert header_or(ok_page, "Set-Cookie").contains("fondasi_flash")
+                assert header_or(ok_page.clone(), "Set-Cookie").contains("Max-Age=0")
+
+                let err_flash: str = b64_encode("error|Boom happened")
+                let err_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=${err_flash}")
+                assert body_text(err_page).contains("title:'Something went wrong'")
+                assert body_text(err_page.clone()).contains("description:'Boom happened'")
+
+                let info_flash: str = b64_encode("info|Heads up")
+                let info_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=${info_flash}")
+                assert body_text(info_page.clone()).contains("title:'Heads up'")
+
+                let weird_flash: str = b64_encode("weird|Odd one")
+                let weird_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=${weird_flash}")
+                assert body_text(weird_page.clone()).contains("title:'Odd one'")
+
+                let quote_flash: str = b64_encode("success|it's fine")
+                let quote_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=${quote_flash}")
+                assert body_text(quote_page.clone()).contains("it\\'s fine")
+
+                let bad_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=!!!bad!!!")
+                assert bad_page.status == 200u16
+                assert !body_text(bad_page.clone()).contains("pushToast({kind:")
+                assert header_or(bad_page, "Set-Cookie") == ""
+
+                let nopipe: str = b64_encode("hello")
+                let nopipe_page: http.Response = http.call(http.Method.Get, "/login", "Cookie: ${csrf_part}fondasi_flash=${nopipe}")
+                assert !body_text(nopipe_page).contains("pushToast({kind:")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "bench edges (bench parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_bench_edges.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let off_post: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"x\",\"body\":\"y\"}")
+                assert off_post.status == 404u16
+            }
+            let bench_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: true, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            provide { FondasiAppTest(bench_cfg, wsink) } {
+                // No user 1 yet: the FK makes the writer refuse -> 500.
+                let orphan: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"x\",\"body\":\"y\"}")
+                assert orphan.status == 500u16
+                assert body_text(orphan).contains("bench create failed")
+                let empty: http.Response = http.call(http.Method.Get, "/bench/notes")
+                assert empty.status == 200u16
+                assert body_text(empty).contains("\"data\":[]")
+
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=bench2@t.id&password=password123")
+                assert reg.status == 303u16
+
+                let big: str = ""
+                let k: u64 = 0u64
+                while k < 5001u64 {
+                    big.push("z")
+                    k = k + 1u64
+                }
+                let bad_body: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"ok\",\"body\":\"${big}\"}")
+                assert bad_body.status == 422u16
+                assert body_text(bad_body).contains("body too long (max 5000)")
+
+                let ok: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"edge note\",\"body\":\"fine\"}")
+                assert ok.status == 201u16
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "broken db health and errors (healthz_broken_db_is_503 + broken_table_500s parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let broken_path: str = "/tmp/fondasi_blood_test_missing_dir_9f3/app.db"
+        let wjobs0: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw0: std.sync.Sink<WriteJob> = wjobs0.sink()
+        let wsink0: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw0)
+        raw0.release()
+        defer wsink0.release()
+        defer std.sync.Channel.close_drain(move wjobs0) { move j => consume_write_reply(j) }
+        scope {
+            let broken_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: broken_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            provide { FondasiAppTest(broken_cfg, wsink0) } {
+                let zh: http.Response = http.call(http.Method.Get, "/healthz")
+                assert zh.status == 503u16
+                assert body_text(zh) == "unhealthy"
+                let zj: http.Response = http.call(http.Method.Get, "/healthz?format=json")
+                assert zj.status == 503u16
+                assert body_text(zj.clone()).contains("\"status\":\"unhealthy\"")
+                assert body_text(zj).contains("db ping failed")
+                let still: http.Response = http.call(http.Method.Get, "/health")
+                assert still.status == 200u16
+                assert body_text(still) == "ok\n"
+            }
+        }
+    }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_broken.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                match hash_password("password123") {
+                    .Some(hash) => {
+                        let made: Option<User> = create_user_via(wsink, "broken@t.id", hash, "", now_ms())
+                        assert made is .Some(_)
+                    }
+                    .None => assert false,
+                }
+                let _ = Shim.exec(db_path, "DROP TABLE sessions")
+                // Login: the session insert fails -> handler 500 page.
+                let login: http.Response = http.call(http.Method.Post, "/login", "", "email=broken@t.id&password=password123")
+                assert login.status == 500u16
+                assert body_text(login).contains("Something went wrong.")
+                // Home: the session read fails with DbError -> caught 500.
+                let home: http.Response = http.call(http.Method.Get, "/", "Cookie: fondasi_session=whatever-token")
+                assert home.status == 500u16
+                assert body_text(home).contains("Something went wrong.")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "auth rate limiter (ratelimit limit_and_reset parity)" {
+    provide { std.sys.Clock.Live } {
+        let window: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+        let count: std.sync.Atomic<u64> = std.sync.Atomic.new(0u64)
+        let i: u64 = 0u64
+        while i < 30u64 {
+            assert !auth_rate_limited(window, count)
+            i = i + 1u64
+        }
+        assert auth_rate_limited(window, count)
+        assert auth_rate_limited(window, count)
+        // A new minute window resets the counter instead of limiting.
+        window.store(0u64, std.sync.Ordering.Release)
+        assert !auth_rate_limited(window, count)
+    }
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_ratelimit.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let i: u64 = 0u64
+                while i < 31u64 {
+                    let r: http.Response = http.call(http.Method.Post, "/register", "", "email=bad&password=x")
+                    if i < 30u64 {
+                        assert r.status == 200u16
+                    } else {
+                        assert r.status == 429u16
+                        assert body_text(r).contains("Too many attempts")
+                    }
+                    i = i + 1u64
+                }
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

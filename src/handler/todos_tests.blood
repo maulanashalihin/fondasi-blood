@@ -1,0 +1,254 @@
+/// Todos end-to-end tests (CRUD over HTTP, plain posts, pagination)
+/// through the FondasiAppTest lane (`http.call`). Shared helpers
+/// live in src/test_support.blood.
+namespace fondasi_blood
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "register → todos CRUD → logout over HTTP" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_crud.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                // Logged-out /todos bounces to /login.
+                let anon: http.Response = http.call(http.Method.Get, "/todos")
+                assert anon.status == 303u16
+                assert header_or(anon, "Location") == "/login?next=/todos"
+
+                // Register: 303 to /todos with a session cookie.
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=ada@example.com&password=hunter2hunter2")
+                assert reg.status == 303u16
+                assert (reg.header("Location") ?? "") == "/todos"
+                let cookie_hdr: str = reg.header("Set-Cookie") ?? ""
+                match http.Cookie.get(cookie_hdr, SESSION_COOKIE) {
+                    .Some(token) => {
+                assert token.len() == 64u64
+
+                // Create a todo with a plain (no-JS) form post.
+                let created: http.Response = http.call(http.Method.Post, "/todos", cookie_headers(token.clone(), false), "title=Buy+milk")
+                assert created.status == 303u16
+
+                // The list page shows it (form-decoded: "Buy milk").
+                let list: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert list.status == 200u16
+                let list_body: str = body_text(list)
+                assert list_body.contains("Buy milk")
+                assert list_body.contains("as done")
+
+                // App shell: Alpine fondasiShell + account dropdown + toasts.
+                assert list_body.contains("x-data=\"fondasiShell\"")
+                assert list_body.contains("open: false")
+                assert list_body.contains("account-toggle")
+                assert list_body.contains("Account: ada@example.com")
+                assert list_body.contains("bottom-full")
+                assert list_body.contains("x-for=\"toast in toasts\"")
+                assert list_body.contains("notifications-btn")
+
+                // Enhanced toggle returns just the fragment, marked done.
+                let tog: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
+                assert tog.status == 200u16
+                let tog_body: str = body_text(tog)
+                assert tog_body.contains("aria-pressed=\"true\"")
+                assert tog_body.contains("as not done")
+                assert !tog_body.contains("<!doctype")
+
+                // Enhanced delete empties the list.
+                let del: http.Response = http.call(http.Method.Post, "/todos/1/delete", cookie_headers(token.clone(), true), "")
+                assert del.status == 200u16
+                assert body_text(del).contains("No tasks yet")
+
+                // Another user's id is a 404, not a leak.
+                let other: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), true), "")
+                assert other.status == 404u16
+
+                // Logout kills the session server-side.
+                let lo: http.Response = http.call(http.Method.Post, "/logout", cookie_headers(token.clone(), false), "")
+                assert lo.status == 303u16
+                let after: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert after.status == 303u16
+                    },
+                    .None => assert false,
+                }
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "todos plain posts and validation branches (todos_ops/plain_delete_redirects parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_todosplain.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                // Anonymous mutations bounce to login (no next param).
+                let anon_create: http.Response = http.call(http.Method.Post, "/todos", "", "title=x")
+                assert anon_create.status == 303u16
+                assert (anon_create.header("Location") ?? "") == "/login"
+                let anon_toggle: http.Response = http.call(http.Method.Post, "/todos/1/toggle", "", "")
+                assert anon_toggle.status == 303u16
+                assert (anon_toggle.header("Location") ?? "") == "/login"
+                let anon_delete: http.Response = http.call(http.Method.Post, "/todos/1/delete", "", "")
+                assert anon_delete.status == 303u16
+
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=plain@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                assert token.len() == 64u64
+
+                // Plain (no-JS) create/toggle/delete all redirect to /todos.
+                let created: http.Response = http.call(http.Method.Post, "/todos", cookie_headers(token.clone(), false), "title=plain+task")
+                assert created.status == 303u16
+                assert (created.header("Location") ?? "") == "/todos"
+
+                let toggled: http.Response = http.call(http.Method.Post, "/todos/1/toggle", cookie_headers(token.clone(), false), "")
+                assert toggled.status == 303u16
+                let list1: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert body_text(list1).contains("aria-pressed=\"true\"")
+
+                let deleted: http.Response = http.call(http.Method.Post, "/todos/1/delete", cookie_headers(token.clone(), false), "")
+                assert deleted.status == 303u16
+                let list2: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert body_text(list2).contains("No tasks yet")
+
+                // Invalid title, plain post: full page re-render with 422.
+                let created2: http.Response = http.call(http.Method.Post, "/todos", cookie_headers(token.clone(), false), "title=keep+me")
+                assert created2.status == 303u16
+                let invalid_plain: http.Response = http.call(http.Method.Post, "/todos", cookie_headers(token.clone(), false), "title=")
+                assert invalid_plain.status == 422u16
+                let invalid_plain_body: str = body_text(invalid_plain)
+                assert invalid_plain_body.contains("<!doctype")
+                assert invalid_plain_body.contains("title required")
+                assert invalid_plain_body.contains("keep me")
+
+                // Invalid title, enhanced post: fragment only, still 200.
+                let invalid_partial: http.Response = http.call(http.Method.Post, "/todos", cookie_headers(token.clone(), true), "title=")
+                assert invalid_partial.status == 200u16
+                let invalid_partial_body: str = body_text(invalid_partial)
+                assert !invalid_partial_body.contains("<!doctype")
+                assert invalid_partial_body.contains("title required")
+                assert invalid_partial_body.contains("keep me")
+
+                // X-Requested-With: fetch counts as enhanced (wants_partial).
+                let fetch_created: http.Response = http.call(http.Method.Post, "/todos", "Cookie: fondasi_session=${token.clone()}\r\nX-Requested-With: fetch\r\n", "title=fetch+task")
+                assert fetch_created.status == 200u16
+                assert body_text(fetch_created.clone()).contains("fetch task")
+                assert !body_text(fetch_created).contains("<!doctype")
+
+                // HX-Request: false falls back to the plain redirect.
+                let not_enhanced: http.Response = http.call(http.Method.Post, "/todos", "Cookie: fondasi_session=${token.clone()}\r\nHX-Request: false\r\n", "title=plain+two")
+                assert not_enhanced.status == 303u16
+
+                // Non-numeric ids parse to nothing -> 404 page, no trap.
+                let bad_id: http.Response = http.call(http.Method.Post, "/todos/abc/toggle", cookie_headers(token.clone(), true), "")
+                assert bad_id.status == 404u16
+                assert body_text(bad_id).contains("Todo not found.")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "todos pagination and format=json accept (todos_ops parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_pagination.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(test_cfg(db_path), wsink) } {
+                let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=page@t.id&password=password123")
+                assert reg.status == 303u16
+                let token: str = match http.Cookie.get(header_or(reg, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                let i: u64 = 1u64
+                while i <= 15u64 {
+                    let ttl: str = if i < 10u64 { "item-0${i}" } else { "item-${i}" }
+                    let made: Option<Todo> = create_todo_via(wsink, ttl, 1i64, now_ms())
+                    assert made is .Some(_)
+                    i = i + 1u64
+                }
+
+                let page1: http.Response = http.call(http.Method.Get, "/todos", cookie_headers(token.clone(), false))
+                assert page1.status == 200u16
+                let p1: str = body_text(page1)
+                assert p1.contains("page 1 / 2")
+                assert p1.contains("item-15")
+                assert p1.contains("item-06")
+                assert !p1.contains("item-05")
+                assert p1.contains("15 open")
+
+                let page2: http.Response = http.call(http.Method.Get, "/todos?page=2", cookie_headers(token.clone(), false))
+                let p2: str = body_text(page2)
+                assert p2.contains("page 2 / 2")
+                assert p2.contains("item-05")
+                assert p2.contains("item-01")
+                assert !p2.contains("item-15")
+                assert p2.contains("href=\"/todos?page=1\"")
+
+                let page0: http.Response = http.call(http.Method.Get, "/todos?page=0", cookie_headers(token.clone(), false))
+                assert body_text(page0.clone()).contains("page 1 / 2")
+                assert body_text(page0).contains("item-15")
+
+                let page_bad: http.Response = http.call(http.Method.Get, "/todos?page=abc", cookie_headers(token.clone(), false))
+                assert body_text(page_bad.clone()).contains("page 1 / 2")
+                let page_junk: http.Response = http.call(http.Method.Get, "/todos?page=2x", cookie_headers(token.clone(), false))
+                assert body_text(page_junk).contains("page 2 / 2")
+
+                let page_far: http.Response = http.call(http.Method.Get, "/todos?page=99999999999999999999", cookie_headers(token.clone(), false))
+                assert page_far.status == 200u16
+                assert body_text(page_far.clone()).contains("page 999999999 / 2")
+                assert body_text(page_far).contains("No tasks yet")
+            }
+            let json_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: true, access_log: "off" }
+            provide { FondasiAppTest(json_cfg, wsink) } {
+                // Accept-based negotiation works without ?format=json.
+                let login: http.Response = http.call(http.Method.Post, "/login", "", "email=page@t.id&password=password123")
+                assert login.status == 303u16
+                let token2: str = match http.Cookie.get(header_or(login, "Set-Cookie"), SESSION_COOKIE) {
+                    .Some(t) => t,
+                    .None => "".clone(),
+                }
+                assert token2.len() == 64u64
+                let list: http.Response = http.call(http.Method.Get, "/todos", "Cookie: fondasi_session=${token2.clone()}\r\nAccept: application/json\r\n")
+                assert list.status == 200u16
+                let list_body: str = body_text(list)
+                assert list_body.contains("\"data\":[")
+                assert list_body.contains("\"page\":1")
+                assert !list_body.contains("<!doctype")
+                let created: http.Response = http.call(http.Method.Post, "/todos", "Cookie: fondasi_session=${token2.clone()}\r\nAccept: application/json\r\n", "title=accept-json-item")
+                assert created.status == 201u16
+                assert body_text(created).contains("\"title\":\"accept-json-item\"")
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

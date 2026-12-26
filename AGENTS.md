@@ -196,10 +196,14 @@ code structurally consistent.
 - The bg binary is static: after editing `.blood` files, run
   `./scripts/dev.sh restart` (it rebuilds). Never run two servers.
 - Verify before finishing: `./scripts/dev.sh check` and
-  `./scripts/dev.sh test` green. New features add tests following
-  the `src/app_tests.blood` pattern (register → act → assert on status,
-  headers, and body via `http.call` on `FondasiAppTest` + a temp-file
-  DB through the Shim, with `writer_actor` forked in a `scope`).
+  `./scripts/dev.sh test` green. New features add tests: unit tests
+  at the bottom of the module they exercise (production code first,
+  then a tests banner — discovered by `blood test`, never in the
+  release binary); e2e in `src/handler/<area>_tests.blood` following
+  the register → act → assert pattern (on status, headers, and body
+  via `http.call` on `FondasiAppTest` + a temp-file DB through the
+  Shim, with `writer_actor` forked in a `scope`; shared helpers in
+  `src/test_support.blood`).
 - CI is Linux-only (`.github/workflows/ci.yml`): CSS drift ->
   `blood check` -> `blood test` -> coverage upload. Codecov shows
   *reachability* coverage from `scripts/coverage_lcov.py` (Blood has
