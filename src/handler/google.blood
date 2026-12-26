@@ -1,0 +1,246 @@
+/// Google OAuth (register-or-login), fondasi-rust `handler/auth.rs`
+/// parity: short-lived state cookie for CSRF, code exchange and
+/// profile fetch over HTTPS via the http pkg client (`Call` over
+/// `Client`), find-or-link-or-create by google_id/email. Disabled
+/// unless GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET are both set —
+/// the button hides and /auth/google answers 400. A profile whose
+/// email Google has not verified is never linked or created.
+namespace fondasi_blood
+
+pub struct GoogleProfile {
+    id: str,
+    email: str,
+    name: str,
+}
+
+/// RFC 3986 unreserved percent-encoding (fondasi-rust `urlencoding`).
+fn url_encode(s: str) -> str {
+    let hex: str = "0123456789ABCDEF"
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        let unreserved: bool = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) || b == 45u8 || b == 95u8 || b == 46u8 || b == 126u8
+        if unreserved {
+            out.push_char(std.text.Char(b.to_u32()))
+        } else {
+            out.push_char(std.text.Char(37u32))
+            out.push_char(std.text.Char(hex.byte((b / 16u8).to_u64()).to_u32()))
+            out.push_char(std.text.Char(hex.byte((b % 16u8).to_u64()).to_u32()))
+        }
+        i = i + 1u64
+    }
+    out
+}
+
+fn trim_ascii(s: str) -> str {
+    let b: [u8] = s
+    let lo: u64 = 0u64
+    let hi: u64 = b.len()
+    while lo < hi && (s.byte(lo) == 32u8 || s.byte(lo) == 9u8 || s.byte(lo) == 10u8 || s.byte(lo) == 13u8) {
+        lo = lo + 1u64
+    }
+    while hi > lo && (s.byte(hi - 1u64) == 32u8 || s.byte(hi - 1u64) == 9u8 || s.byte(hi - 1u64) == 10u8 || s.byte(hi - 1u64) == 13u8) {
+        hi = hi - 1u64
+    }
+    s[lo..hi]
+}
+
+fn ascii_lowercase(s: str) -> str {
+    let out: str = ""
+    for c: u32 in s.chars() {
+        let lc: u32 = if c >= 65u32 && c <= 90u32 { c + 32u32 } else { c }
+        out.push_char(std.text.Char(lc))
+    }
+    out
+}
+
+pub fn google_redirect_uri(base_url: str) -> str {
+    let base: str = base_url
+    while base.ends_with("/") {
+        base = base[0u64..base.len() - 1u64]
+    }
+    "${base}/auth/google/callback"
+}
+
+pub fn google_auth_url(cfg: Config, state: str) -> str {
+    "${cfg.google_auth_url}?client_id=${url_encode(cfg.google_client_id.clone())}&redirect_uri=${url_encode(google_redirect_uri(cfg.base_url.clone()))}&response_type=code&scope=${url_encode("openid email profile".clone())}&state=${url_encode(state.clone())}&prompt=select_account"
+}
+
+/// Parse the Google userinfo payload (v2 shape: id / email /
+/// verified_email / name). Requires a verified email; name falls
+/// back to the email prefix and truncates at 60 chars.
+pub fn parse_google_profile(body: str) -> Option<GoogleProfile> {
+    let id: str = json_str_field(body.clone(), "id") ?? ""
+    if id.len() == 0u64 {
+        return .None
+    }
+    let email: str = trim_ascii(ascii_lowercase(json_str_field(body.clone(), "email") ?? "")).clone()
+    if email.len() == 0u64 {
+        return .None
+    }
+    let verified: bool = json_bool_field(body.clone(), "verified_email") ?? false
+    if !verified {
+        return .None
+    }
+    let name: str = trim_ascii(json_str_field(body.clone(), "name") ?? "").clone()
+    if name.len() == 0u64 {
+        match index_of_str(email.clone(), "@") {
+            .Some(i) => { name = email[0u64..i].clone() }
+            .None => { name = "user".clone() }
+        }
+    }
+    name = truncate_chars(name.clone(), 60u64)
+    .Some(GoogleProfile { id: id.clone(), email: email.clone(), name: name.clone() })
+}
+
+fn google_fail(cfg: Config) -> http.Response {
+    let r: http.Response = with_flash(cfg, redirect303("/login"), "error", "Google sign-in failed. Please try again or use email.")
+    with_cookie(r, clear_cookie_header(cfg, "oauth_state"))
+}
+
+pub fn google_login_route(cfg: Config, mut req: http.Request) -> http.Response needs { std.sys.Random } {
+    if !cfg.google_enabled() {
+        return http.Response.text(400u16, "Google OAuth is not configured")
+    }
+    let .Some(state) = gen_token() else { return server_error() }
+    let r: http.Response = http.Response.status(303u16).with_header("Location", google_auth_url(cfg, state.clone()))
+    with_cookie(r, cookie_header(cfg, "oauth_state", state, 600u64))
+}
+
+fn google_exchange_code(token_url: str, client_id: str, client_secret: str, redirect_uri: str, code: str) -> Option<str> needs { http.Call } {
+    let form: str = "code=${url_encode(code.clone())}&client_id=${url_encode(client_id.clone())}&client_secret=${url_encode(client_secret.clone())}&redirect_uri=${url_encode(redirect_uri.clone())}&grant_type=authorization_code"
+    let creq: http.ClientRequest = try {
+        http.ClientRequest.post(token_url.clone())
+            .with_header("Content-Type", "application/x-www-form-urlencoded")?
+            .with_text_body(form)
+    } catch {
+        _ => return .None
+    }
+    let resp: http.ClientResponse = try { http.Call.execute(creq)? } catch { _ => return .None }
+    if resp.status < 200u16 || resp.status >= 300u16 {
+        return .None
+    }
+    let body: str = try { std.bytes.to_str(resp.body.view_of())? } catch { _ => return .None }
+    json_str_field(body, "access_token")
+}
+
+fn google_fetch_profile(userinfo_url: str, access_token: str) -> Option<GoogleProfile> needs { http.Call } {
+    let creq: http.ClientRequest = try {
+        http.ClientRequest.get(userinfo_url.clone()).with_bearer(access_token)?
+    } catch {
+        _ => return .None
+    }
+    let resp: http.ClientResponse = try { http.Call.execute(creq)? } catch { _ => return .None }
+    if resp.status < 200u16 || resp.status >= 300u16 {
+        return .None
+    }
+    let body: str = try { std.bytes.to_str(resp.body.view_of())? } catch { _ => return .None }
+    parse_google_profile(body)
+}
+
+/// Find by google_id, link by email, else create a verified user
+/// (empty pass_hash: OAuth-only until a password reset sets one).
+/// Any failure is None -> the caller renders the generic fail path.
+fn google_find_or_create(db_path: str, wsink: std.sync.Sink<WriteJob>, profile: GoogleProfile) -> Option<i64> needs { Shim, std.sys.Clock } fails { DbError } {
+    match find_user_by_google_id(db_path.clone(), profile.id.clone())? {
+        .Some(u) => return .Some(u.id),
+        .None => {}
+    }
+    match find_user_by_email(db_path.clone(), profile.email.clone())? {
+        .Some(u) => {
+            if u.google_id.len() > 0u64 {
+                if u.google_id != profile.id {
+                    return .None
+                }
+                return .Some(u.id)
+            }
+            if link_google_via(wsink, u.id, profile.id.clone()) {
+                return .Some(u.id)
+            }
+            return .None
+        }
+        .None => {}
+    }
+    let now: i64 = now_ms()
+    match create_user_via(wsink, profile.email.clone(), "".clone(), profile.name.clone(), now, profile.id.clone(), now) {
+        .Some(u) => .Some(u.id),
+        .None => .None,
+    }
+}
+
+pub fn google_callback_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random, http.Client } fails { DbError } {
+    let stored: str = match req.header("Cookie") {
+        .Some(h) => http.Cookie.get(h, "oauth_state") ?? "",
+        .None => "",
+    }
+    let code: str = query_param(req, "code")
+    let state: str = query_param(req, "state")
+    let error: str = query_param(req, "error")
+    if error.len() > 0u64 || code.len() == 0u64 || state.len() == 0u64 || stored.len() == 0u64 || !ct_eq(state.clone(), stored.clone()) {
+        return google_fail(cfg)
+    }
+    let redirect_uri: str = google_redirect_uri(cfg.base_url.clone())
+    let profile: Option<GoogleProfile> = provide { http.Call.FromClient } {
+        match google_exchange_code(cfg.google_token_url.clone(), cfg.google_client_id.clone(), cfg.google_client_secret.clone(), redirect_uri.clone(), code.clone()) {
+            .Some(token) => google_fetch_profile(cfg.google_userinfo_url.clone(), token),
+            .None => .None,
+        }
+    }
+    let profile: GoogleProfile = match profile {
+        .Some(p) => p,
+        .None => return google_fail(cfg),
+    }
+    let user_id: i64 = match google_find_or_create(cfg.db_path.clone(), wsink, profile)? {
+        .Some(id) => id,
+        .None => return google_fail(cfg),
+    }
+    match start_session(wsink, user_id, SESSION_TTL_SECS) {
+        .Some(token) => {
+            let r: http.Response = with_cookie(redirect303("/todos"), cookie_header(cfg, SESSION_COOKIE, token, SESSION_TTL_SECS.to_u64()))
+            with_cookie(r, clear_cookie_header(cfg, "oauth_state"))
+        }
+        .None => server_error(),
+    }
+}
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "google auth url and redirect uri (unit)" {
+    provide { std.sys.Env.Fixed(test_env([("GOOGLE_CLIENT_ID", "cid x"), ("GOOGLE_CLIENT_SECRET", "sec"), ("BASE_URL", "https://example.com/")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(cfg) => {
+                assert cfg.google_enabled()
+                assert google_redirect_uri(cfg.base_url.clone()) == "https://example.com/auth/google/callback"
+                let url: str = google_auth_url(cfg, "state-123")
+                assert url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?")
+                assert url.contains("client_id=cid%20x")
+                assert url.contains("redirect_uri=https%3A%2F%2Fexample.com%2Fauth%2Fgoogle%2Fcallback")
+                assert url.contains("response_type=code")
+                assert url.contains("scope=openid%20email%20profile")
+                assert url.contains("state=state-123")
+                assert url.contains("prompt=select_account")
+            }
+            .None => assert false,
+        }
+    }
+}
+
+test "google profile parsing (unit)" {
+    match parse_google_profile("{\"id\":\"g1\",\"email\":\"Ada@Gmail.com\",\"verified_email\":true,\"name\":\"Ada G\"}") {
+        .Some(p) => {
+            assert p.id == "g1"
+            assert p.email == "ada@gmail.com"
+            assert p.name == "Ada G"
+        }
+        .None => assert false,
+    }
+    assert parse_google_profile("{\"id\":\"g1\",\"email\":\"a@b.c\",\"verified_email\":false,\"name\":\"A\"}") is .None
+    assert parse_google_profile("{}") is .None
+    assert parse_google_profile("{\"id\":\"\",\"email\":\"a@b.c\",\"verified_email\":true}") is .None
+    match parse_google_profile("{\"id\":\"g2\",\"email\":\"bob@gmail.com\",\"verified_email\":true}") {
+        .Some(p) => assert p.name == "bob",
+        .None => assert false,
+    }
+}
+

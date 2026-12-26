@@ -151,7 +151,7 @@ test "home pages render (unit)" {
     assert guest.contains("Ship your first")
     assert guest.contains("localhost:8082/todos")
     assert guest.contains("get started")
-    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 1i64, created_at: 0i64 }
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 1i64, created_at: 0i64, google_id: "".clone() }
     let authed: str = body_text(http.Response.html(200u16, authed_home_page(user, "csrf", .None, 7u64, 3u64)))
     assert authed.contains("welcome back")
     assert authed.contains("ada@example.com")

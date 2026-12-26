@@ -112,7 +112,7 @@ pub fn login_page_route(cfg: Config, mut req: http.Request) -> http.Response nee
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
             let next: str = next_field(next_of(req))
-            with_csrf_cookie(cfg, http.Response.html(200u16, login_page(csrf, read_flash(req), .None, "", .None, .None, next)), set_cookie)
+            with_csrf_cookie(cfg, http.Response.html(200u16, login_page(csrf, read_flash(req), .None, "", .None, .None, next, cfg.google_enabled())), set_cookie)
         }
     }
 }
@@ -123,7 +123,7 @@ pub fn register_page_route(cfg: Config, mut req: http.Request) -> http.Response 
         .None => {
             let (csrf, set_cookie) = ensure_csrf(req)
             let next: str = next_field(next_of(req))
-            with_csrf_cookie(cfg, http.Response.html(200u16, register_page(csrf, read_flash(req), .None, .None, "", next)), set_cookie)
+            with_csrf_cookie(cfg, http.Response.html(200u16, register_page(csrf, read_flash(req), .None, .None, "", next, cfg.google_enabled())), set_cookie)
         }
     }
 }
@@ -136,7 +136,7 @@ pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.R
     let (csrf, set_cookie) = ensure_csrf(req)
     let (email_err, password_err) = login_format_errors(email.clone(), password.clone())
     if email_err.len() > 0u64 || password_err.len() > 0u64 {
-        let page: html.Html = login_page(csrf.clone(), read_flash(req), .None, email.clone(), opt_str(email_err), opt_str(password_err), next_field(next_raw.clone()))
+        let page: html.Html = login_page(csrf.clone(), read_flash(req), .None, email.clone(), opt_str(email_err), opt_str(password_err), next_field(next_raw.clone()), cfg.google_enabled())
         return with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
     }
     let user_id: Option<i64> = match find_user_by_email(cfg.db_path, email.clone())? {
@@ -162,7 +162,7 @@ pub fn login_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.R
             }
         }
         .None => {
-            let page: html.Html = login_page(csrf.clone(), read_flash(req), .Some("wrong email or password"), email.clone(), .None, .None, next_field(next_raw.clone()))
+            let page: html.Html = login_page(csrf.clone(), read_flash(req), .Some("wrong email or password"), email.clone(), .None, .None, next_field(next_raw.clone()), cfg.google_enabled())
             with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
         }
     }
@@ -175,14 +175,14 @@ pub fn register_submit(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: htt
     let (csrf, set_cookie) = ensure_csrf(req)
     let (email_err, password_err) = register_errors(email.clone(), password.clone())
     if email_err.len() > 0u64 || password_err.len() > 0u64 {
-        let page: html.Html = register_page(csrf.clone(), read_flash(req), opt_str(email_err), opt_str(password_err), email.clone(), next_field(next_raw.clone()))
+        let page: html.Html = register_page(csrf.clone(), read_flash(req), opt_str(email_err), opt_str(password_err), email.clone(), next_field(next_raw.clone()), cfg.google_enabled())
         return with_csrf_cookie(cfg, http.Response.html(200u16, page), set_cookie)
     }
     match hash_password(password.clone()) {
         .None => server_error(),
         .Some(pass_hash) => {
             let name: str = truncate_chars(trim_str(form_field(pairs, "name")), 60u64)
-            match create_user_via(wsink, email.clone(), pass_hash, name, now_ms()) {
+            match create_user_via(wsink, email.clone(), pass_hash, name, now_ms(), "", 0i64) {
                 .Some(user) => {
                     match start_session(wsink, user.id, SESSION_TTL_SECS) {
                         .Some(token) => {

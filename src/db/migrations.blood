@@ -61,6 +61,14 @@ const MIGRATION_7: Migration = Migration {
     up: "CREATE TABLE device_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, device_code_hash TEXT NOT NULL UNIQUE, user_code TEXT NOT NULL UNIQUE, client_name TEXT NOT NULL DEFAULT '', client_ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', user_id INTEGER NOT NULL DEFAULT -1, pending_key TEXT, last_polled_at INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL); CREATE INDEX idx_device_user_code ON device_codes(user_code); CREATE INDEX idx_device_expires ON device_codes(expires_at);",
 }
 
+/// fondasi-rust 00010 google_id (nullable there; '' sentinel here,
+/// partial unique index keeps password-only users distinct).
+const MIGRATION_8: Migration = Migration {
+    version: 8i64,
+    name: "users_google_id",
+    up: "ALTER TABLE users ADD COLUMN google_id TEXT NOT NULL DEFAULT ''; CREATE UNIQUE INDEX idx_users_google_id ON users(google_id) WHERE google_id <> '';",
+}
+
 /// Local migration shape (the FFI shim is the DB layer now; the old
 /// `sql.Migration` type from pkg/sql is no longer used).
 pub struct Migration {
@@ -80,6 +88,7 @@ pub fn all_migrations() -> Vec<Migration> {
         Migration { version: MIGRATION_5.version, name: MIGRATION_5.name.clone(), up: MIGRATION_5.up.clone() },
         Migration { version: MIGRATION_6.version, name: MIGRATION_6.name.clone(), up: MIGRATION_6.up.clone() },
         Migration { version: MIGRATION_7.version, name: MIGRATION_7.name.clone(), up: MIGRATION_7.up.clone() },
+        Migration { version: MIGRATION_8.version, name: MIGRATION_8.name.clone(), up: MIGRATION_8.up.clone() },
     ]
 }
 
@@ -139,7 +148,7 @@ pub fn init_db(path: str) -> bool needs { Shim, std.sys.Stdio } {
 test "migrations and db parent (db open/migrations parity)" {
     provide { std.sys.Host, Shim } {
         let ms: Vec<Migration> = all_migrations()
-        assert ms.len() == 7u64
+        assert ms.len() == 8u64
         let v: u64 = 0u64
         for m: Migration in ms {
             v = v + 1u64

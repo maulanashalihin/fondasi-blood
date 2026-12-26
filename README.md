@@ -273,8 +273,8 @@ Everything below works out of the box and is covered by tests:
   suite exercise each function at all — see
   `scripts/coverage_lcov.py`), not instrumented line execution.
 
-Not in v1 (deliberate scope): password reset/email, roles/admin,
-OAuth, file uploads, JSON API, Docker, or PostgreSQL variant — see
+Not in v1 (deliberate scope): password reset/email, file uploads,
+Docker, or PostgreSQL variant — see
 [Not yet](#not-yet-deliberate-v1-scope).
 
 ## stack
@@ -363,6 +363,7 @@ both define them):
 | `BIND_ADDR` | `127.0.0.1` | bind address; `0.0.0.0` only when an edge/proxy reaches this port directly (e.g. Cloudflare Origin Rule) |
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
 | `PUBLIC_DIR` | `public` | hand-placed files served at `/public/<path>` (operator-owned, sync beside the binary) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | _(unset)_ | Google OAuth; both required together, button hidden when unset. Register `<BASE_URL>/auth/google/callback` in Google Cloud Console |
 | `BASE_URL` | `http://localhost:8082` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
 | `WORKERS` | `16` | Worker-pool size for DB routes (1–1024, clamped to host limit). More = deeper write batches, more read contention |
@@ -540,8 +541,8 @@ anything is red — no manual SSH or `systemctl` from you, ever.
 
 ## Not yet (deliberate v1 scope)
 
-No password reset/email, roles/admin, OAuth, file uploads, JSON API,
-Docker, or PostgreSQL variant. Each is a swap point behind the
+No password reset/email, file uploads, Docker, or PostgreSQL variant.
+Each is a swap point behind the
 existing shapes (mail would slot in as a `src/middleware/`-style
 module; a PG template would reuse the worker-offload route plan).
 The boring core — config, migrations, sessions, headers, tests,

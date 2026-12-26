@@ -8,12 +8,13 @@
 namespace fondasi_blood
 
 pub enum WriteJob {
-    CreateUser { email: str, pass_hash: str, name: str, created_at: i64, reply: std.sync.Sink<Option<User>> },
+    CreateUser { email: str, pass_hash: str, name: str, google_id: str, email_verified_at: i64, created_at: i64, reply: std.sync.Sink<Option<User>> },
     CreateSession { token_hash: str, user_id: i64, created_at: i64, expires_at: i64, reply: std.sync.Sink<bool> },
     DeleteSession { token_hash: str, reply: std.sync.Sink<bool> },
     DeleteOtherSessions { user_id: i64, except_hash: str, reply: std.sync.Sink<bool> },
     UpdateUserName { user_id: i64, name: str, reply: std.sync.Sink<bool> },
     UpdateUserPassword { user_id: i64, pass_hash: str, reply: std.sync.Sink<bool> },
+    LinkGoogle { user_id: i64, google_id: str, reply: std.sync.Sink<bool> },
     CreateTodo { title: str, user_id: i64, created_at: i64, reply: std.sync.Sink<Option<Todo>> },
     SetTodoDone { id: i64, user_id: i64, done: i64, reply: std.sync.Sink<bool> },
     SetTodoTitle { id: i64, user_id: i64, title: str, reply: std.sync.Sink<bool> },
@@ -50,6 +51,7 @@ pub enum WriteOutcome {
 fn consume_write_reply(move job: WriteJob) -> () {
     match move job {
         .CreateUser { reply, .. } => reply.release(),
+        .LinkGoogle { reply, .. } => reply.release(),
         .CreateSession { reply, .. } => reply.release(),
         .DeleteSession { reply, .. } => reply.release(),
         .CreateTodo { reply, .. } => reply.release(),
@@ -94,15 +96,20 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
         if Shim.begin(path) == 0 {
             for job in batch.view_of() {
                 match job {
-                    .CreateUser { email, pass_hash, name, created_at, .. } => {
+                    .CreateUser { email, pass_hash, name, google_id, email_verified_at, created_at, .. } => {
                         let out: Vec<i64> = [0i64]
-                        let rc: i32 = Shim.user_create(path, email, pass_hash, name, created_at, mut out)
+                        let rc: i32 = Shim.user_create(path, email, pass_hash, name, google_id, email_verified_at, created_at, mut out)
                         let r: Option<User> = if rc == 0 {
-                            .Some(User { id: out[0u64], email: email.clone(), pass_hash: pass_hash.clone(), name: name.clone(), role: "user".clone(), email_verified_at: 0i64, created_at })
+                            .Some(User { id: out[0u64], email: email.clone(), pass_hash: pass_hash.clone(), name: name.clone(), role: "user".clone(), email_verified_at, created_at, google_id: google_id.clone() })
                         } else {
                             .None
                         }
                         results.push_linear(WriteOutcome.User(r))
+                    },
+                    .LinkGoogle { user_id, google_id, .. } => {
+                        let out: Vec<i64> = [0i64]
+                        let rc: i32 = Shim.user_link_google(path, google_id, user_id, mut out)
+                        results.push_linear(WriteOutcome.Done(rc == 0 && out[0u64] > 0i64))
                     },
                     .CreateSession { token_hash, user_id, created_at, expires_at, .. } => {
                         let ok: bool = Shim.session_create(path, token_hash, user_id, created_at, expires_at) == 0
@@ -259,6 +266,10 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
                     let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
                     let _ = reply.try_send(r)
                 },
+                .LinkGoogle { reply, .. } => {
+                    let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
+                    let _ = reply.try_send(r)
+                },
                 .DeleteSession { reply, .. } => {
                     let r: bool = committed && idx0 < results.len() && match results[idx0].clone() { .Done(v) => v, _ => false }
                     let _ = reply.try_send(r)
@@ -375,10 +386,10 @@ pub fn writer_actor(path: str, wjobs: std.sync.Channel<WriteJob>) -> () needs { 
 // Send-side helpers used by handlers. Each enqueues one job and waits for
 // the writer's post-commit reply; channel failure maps to None/false.
 
-pub fn create_user_via(wsink: std.sync.Sink<WriteJob>, email: str, pass_hash: str, name: str, created_at: i64) -> Option<User> {
+pub fn create_user_via(wsink: std.sync.Sink<WriteJob>, email: str, pass_hash: str, name: str, created_at: i64, google_id: str, email_verified_at: i64) -> Option<User> {
     let reply: std.sync.Channel<Option<User>> = std.sync.Channel.new(1u64)
     let rq: std.sync.Sink<Option<User>> = reply.sink()
-    match wsink.send(WriteJob.CreateUser { email: email.clone(), pass_hash: pass_hash.clone(), name: name.clone(), created_at, reply: rq }) {
+    match wsink.send(WriteJob.CreateUser { email: email.clone(), pass_hash: pass_hash.clone(), name: name.clone(), google_id: google_id.clone(), email_verified_at, created_at, reply: rq }) {
         .Ok(()) => {
             let out: Option<User> = try { reply.recv()? } catch {
                 std.sync.ChannelClosed { .. } => {
@@ -504,6 +515,33 @@ pub fn delete_todo_via(wsink: std.sync.Sink<WriteJob>, id: i64, user_id: i64) ->
     let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
     let rq: std.sync.Sink<bool> = reply.sink()
     match wsink.send(WriteJob.DeleteTodo { id, user_id, reply: rq }) {
+        .Ok(()) => {
+            let out: bool = try { reply.recv()? } catch {
+                std.sync.ChannelClosed { .. } => {
+                    reply.release()
+                    return false
+                },
+            }
+            reply.release()
+            out
+        },
+        .Err(err) => {
+            reply.release()
+            match err {
+                .Closed { item } => consume_write_reply(item),
+                .Full { item } => consume_write_reply(item),
+            }
+            false
+        },
+    }
+}
+
+/// Link a Google identity to an existing password account (only
+/// while still unlinked — the UPDATE is conditional on google_id='').
+pub fn link_google_via(wsink: std.sync.Sink<WriteJob>, user_id: i64, google_id: str) -> bool {
+    let reply: std.sync.Channel<bool> = std.sync.Channel.new(1u64)
+    let rq: std.sync.Sink<bool> = reply.sink()
+    match wsink.send(WriteJob.LinkGoogle { user_id, google_id: google_id.clone(), reply: rq }) {
         .Ok(()) => {
             let out: bool = try { reply.recv()? } catch {
                 std.sync.ChannelClosed { .. } => {
@@ -973,7 +1011,7 @@ test "writer failure survival and missing rows (db writer parity)" {
             assert create_api_token_via(wsink, 9999i64, "x", "hash-ghost-tok", "abcd", now) is .None
 
             // The batch survives: good jobs still land afterwards.
-            let user: Option<User> = create_user_via(wsink, "writer@t.id", "hash", "", now)
+            let user: Option<User> = create_user_via(wsink, "writer@t.id", "hash", "", now, "", 0i64)
             let uid: i64 = match user {
                 .Some(u) => u.id,
                 .None => 0i64,
@@ -1040,7 +1078,7 @@ test "writer failure survival and missing rows (db writer parity)" {
             assert delete_session_via(wsink, "hash-del")
 
             // Still alive after every failure above.
-            let later: Option<User> = create_user_via(wsink, "later@t.id", "hash", "", now)
+            let later: Option<User> = create_user_via(wsink, "later@t.id", "hash", "", now, "", 0i64)
             assert later is .Some(_)
             wjobs.close()
             std.tasks.Task.join_ok<()>(move wh)

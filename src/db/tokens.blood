@@ -122,9 +122,9 @@ test "db tokens lifecycle (db::tokens parity)" {
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
-            let u1: Option<User> = create_user_via(wsink, "tok@t.id", "h", "", now_ms())
+            let u1: Option<User> = create_user_via(wsink, "tok@t.id", "h", "", now_ms(), "", 0i64)
             assert u1 is .Some(_)
-            let u2: Option<User> = create_user_via(wsink, "tok2@t.id", "h", "", now_ms())
+            let u2: Option<User> = create_user_via(wsink, "tok2@t.id", "h", "", now_ms(), "", 0i64)
             assert u2 is .Some(_)
 
             let tid: Option<i64> = create_api_token_via(wsink, 1i64, "OpenCode laptop", "hash1", "wxyz", 1700000000000i64)

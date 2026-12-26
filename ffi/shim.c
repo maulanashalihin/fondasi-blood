@@ -52,8 +52,12 @@ static _Thread_local sqlite3_stmt *st_device_consume_clear;
 static _Thread_local sqlite3_stmt *st_device_mark_polled;
 static _Thread_local sqlite3_stmt *st_device_delete;
 static _Thread_local sqlite3_stmt *st_device_purge;
+static _Thread_local sqlite3_stmt *st_user_by_google;
+static _Thread_local sqlite3_stmt *st_user_link_google;
 
 static void close_current(void) {
+    if (st_user_link_google) sqlite3_finalize(st_user_link_google);
+    if (st_user_by_google) sqlite3_finalize(st_user_by_google);
     if (st_device_purge) sqlite3_finalize(st_device_purge);
     if (st_device_delete) sqlite3_finalize(st_device_delete);
     if (st_device_mark_polled) sqlite3_finalize(st_device_mark_polled);
@@ -104,6 +108,7 @@ static void close_current(void) {
     st_device_by_hash = st_device_by_user_code = st_device_approve = 0;
     st_device_deny = st_device_pending = st_device_consume_clear = 0;
     st_device_mark_polled = st_device_delete = st_device_purge = 0;
+    st_user_by_google = st_user_link_google = 0;
     if (g_db) sqlite3_close(g_db);
     free(g_path);
     g_db = 0;
@@ -207,14 +212,15 @@ int shim_query_text(const unsigned char *path, size_t plen, const unsigned char 
     return (rc == SQLITE_DONE) ? 1 : -3;
 }
 
-/* out: [id, created_at, email_len, pass_len, name_len, role_len, verified_at] */
+/* out: [id, created_at, email_len, pass_len, name_len, role_len, verified_at, google_len] */
 static int fill_user_row(sqlite3_stmt *st, long long *out,
                          unsigned char *emailbuf, size_t emailcap,
                          unsigned char *passbuf, size_t passcap,
                          unsigned char *namebuf, size_t namecap,
                          unsigned char *rolebuf, size_t rolecap,
+                         unsigned char *googlebuf, size_t googlecap,
                          int id_col, int email_col, int pass_col,
-                         int name_col, int role_col, int verified_col, int created_col) {
+                         int name_col, int role_col, int verified_col, int created_col, int google_col) {
     out[0] = sqlite3_column_int64(st, id_col);
     out[1] = sqlite3_column_int64(st, created_col);
     copy_text(st, email_col, emailbuf, emailcap, &out[2]);
@@ -222,6 +228,7 @@ static int fill_user_row(sqlite3_stmt *st, long long *out,
     copy_text(st, name_col, namebuf, namecap, &out[4]);
     copy_text(st, role_col, rolebuf, rolecap, &out[5]);
     out[6] = sqlite3_column_int64(st, verified_col);
+    copy_text(st, google_col, googlebuf, googlecap, &out[7]);
     return 0;
 }
 
@@ -231,17 +238,18 @@ int shim_user_by_email(const unsigned char *path, size_t plen,
                        unsigned char *emailbuf, size_t emailcap,
                        unsigned char *passbuf, size_t passcap,
                        unsigned char *namebuf, size_t namecap,
-                       unsigned char *rolebuf, size_t rolecap) {
+                       unsigned char *rolebuf, size_t rolecap,
+                       unsigned char *googlebuf, size_t googlecap) {
     (void)nout;
     if (ensure_open(path, plen) != SQLITE_OK) return -5;
-    if (prep(&st_user_by_email, "SELECT id, email, pass_hash, name, role, email_verified_at, created_at FROM users WHERE email = ?1") != SQLITE_OK) return -9;
+    if (prep(&st_user_by_email, "SELECT id, email, pass_hash, name, role, email_verified_at, created_at, google_id FROM users WHERE email = ?1") != SQLITE_OK) return -9;
     sqlite3_reset(st_user_by_email);
     sqlite3_clear_bindings(st_user_by_email);
     sqlite3_bind_text(st_user_by_email, 1, (const char *)email, (int)email_len, SQLITE_TRANSIENT);
     int rc = sqlite3_step(st_user_by_email);
     if (rc == SQLITE_DONE) { sqlite3_reset(st_user_by_email); return 1; }
     if (rc != SQLITE_ROW) { sqlite3_reset(st_user_by_email); return -2; }
-    fill_user_row(st_user_by_email, out, emailbuf, emailcap, passbuf, passcap, namebuf, namecap, rolebuf, rolecap, 0, 1, 2, 3, 4, 5, 6);
+    fill_user_row(st_user_by_email, out, emailbuf, emailcap, passbuf, passcap, namebuf, namecap, rolebuf, rolecap, googlebuf, googlecap, 0, 1, 2, 3, 4, 5, 6, 7);
     sqlite3_reset(st_user_by_email);
     return 0;
 }
@@ -250,20 +258,63 @@ int shim_user_create(const unsigned char *path, size_t plen,
                      const unsigned char *email, size_t email_len,
                      const unsigned char *pass, size_t pass_len,
                      const unsigned char *name, size_t name_len,
+                     const unsigned char *google, size_t google_len,
+                     long long email_verified_at,
                      long long created_at, long long *out, size_t nout) {
     (void)nout;
     if (ensure_open(path, plen) != SQLITE_OK) return -5;
-    if (prep(&st_user_create, "INSERT INTO users(email, pass_hash, name, created_at) VALUES(?1, ?2, ?3, ?4)") != SQLITE_OK) return -9;
+    if (prep(&st_user_create, "INSERT INTO users(email, pass_hash, name, created_at, google_id, email_verified_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6)") != SQLITE_OK) return -9;
     sqlite3_reset(st_user_create);
     sqlite3_clear_bindings(st_user_create);
     sqlite3_bind_text(st_user_create, 1, (const char *)email, (int)email_len, SQLITE_TRANSIENT);
     sqlite3_bind_text(st_user_create, 2, (const char *)pass, (int)pass_len, SQLITE_TRANSIENT);
     sqlite3_bind_text(st_user_create, 3, (const char *)name, (int)name_len, SQLITE_TRANSIENT);
     sqlite3_bind_int64(st_user_create, 4, created_at);
+    sqlite3_bind_text(st_user_create, 5, (const char *)google, (int)google_len, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st_user_create, 6, email_verified_at);
     int rc = sqlite3_step(st_user_create);
     sqlite3_reset(st_user_create);
     if (rc != SQLITE_DONE) return -4;
     out[0] = sqlite3_last_insert_rowid(g_db);
+    return 0;
+}
+
+int shim_user_by_google_id(const unsigned char *path, size_t plen,
+                           const unsigned char *gid, size_t gid_len,
+                           long long *out, size_t nout,
+                           unsigned char *emailbuf, size_t emailcap,
+                           unsigned char *passbuf, size_t passcap,
+                           unsigned char *namebuf, size_t namecap,
+                           unsigned char *rolebuf, size_t rolecap,
+                           unsigned char *googlebuf, size_t googlecap) {
+    (void)nout;
+    if (ensure_open(path, plen) != SQLITE_OK) return -5;
+    if (prep(&st_user_by_google, "SELECT id, email, pass_hash, name, role, email_verified_at, created_at, google_id FROM users WHERE google_id = ?1 AND google_id <> ''") != SQLITE_OK) return -9;
+    sqlite3_reset(st_user_by_google);
+    sqlite3_clear_bindings(st_user_by_google);
+    sqlite3_bind_text(st_user_by_google, 1, (const char *)gid, (int)gid_len, SQLITE_TRANSIENT);
+    int rc = sqlite3_step(st_user_by_google);
+    if (rc == SQLITE_DONE) { sqlite3_reset(st_user_by_google); return 1; }
+    if (rc != SQLITE_ROW) { sqlite3_reset(st_user_by_google); return -2; }
+    fill_user_row(st_user_by_google, out, emailbuf, emailcap, passbuf, passcap, namebuf, namecap, rolebuf, rolecap, googlebuf, googlecap, 0, 1, 2, 3, 4, 5, 6, 7);
+    sqlite3_reset(st_user_by_google);
+    return 0;
+}
+
+int shim_user_link_google(const unsigned char *path, size_t plen,
+                          const unsigned char *gid, size_t gid_len,
+                          long long user_id, long long *out, size_t nout) {
+    (void)nout;
+    if (ensure_open(path, plen) != SQLITE_OK) return -5;
+    if (prep(&st_user_link_google, "UPDATE users SET google_id = ?1 WHERE id = ?2 AND google_id = ''") != SQLITE_OK) return -9;
+    sqlite3_reset(st_user_link_google);
+    sqlite3_clear_bindings(st_user_link_google);
+    sqlite3_bind_text(st_user_link_google, 1, (const char *)gid, (int)gid_len, SQLITE_TRANSIENT);
+    sqlite3_bind_int64(st_user_link_google, 2, user_id);
+    int rc = sqlite3_step(st_user_link_google);
+    sqlite3_reset(st_user_link_google);
+    if (rc != SQLITE_DONE) return -4;
+    out[0] = sqlite3_changes(g_db);
     return 0;
 }
 
@@ -290,10 +341,11 @@ int shim_session_resolve(const unsigned char *path, size_t plen,
                          unsigned char *emailbuf, size_t emailcap,
                          unsigned char *passbuf, size_t passcap,
                          unsigned char *namebuf, size_t namecap,
-                         unsigned char *rolebuf, size_t rolecap) {
+                         unsigned char *rolebuf, size_t rolecap,
+                         unsigned char *googlebuf, size_t googlecap) {
     (void)nout;
     if (ensure_open(path, plen) != SQLITE_OK) return -5;
-    if (prep(&st_session_resolve, "SELECT u.id, u.email, u.pass_hash, u.name, u.role, u.email_verified_at, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1 AND s.expires_at > ?2") != SQLITE_OK) return -9;
+    if (prep(&st_session_resolve, "SELECT u.id, u.email, u.pass_hash, u.name, u.role, u.email_verified_at, u.created_at, u.google_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1 AND s.expires_at > ?2") != SQLITE_OK) return -9;
     sqlite3_reset(st_session_resolve);
     sqlite3_clear_bindings(st_session_resolve);
     sqlite3_bind_text(st_session_resolve, 1, (const char *)hash, (int)hash_len, SQLITE_TRANSIENT);
@@ -301,7 +353,7 @@ int shim_session_resolve(const unsigned char *path, size_t plen,
     int rc = sqlite3_step(st_session_resolve);
     if (rc == SQLITE_DONE) { sqlite3_reset(st_session_resolve); return 1; }
     if (rc != SQLITE_ROW) { sqlite3_reset(st_session_resolve); return -2; }
-    fill_user_row(st_session_resolve, out, emailbuf, emailcap, passbuf, passcap, namebuf, namecap, rolebuf, rolecap, 0, 1, 2, 3, 4, 5, 6);
+    fill_user_row(st_session_resolve, out, emailbuf, emailcap, passbuf, passcap, namebuf, namecap, rolebuf, rolecap, googlebuf, googlecap, 0, 1, 2, 3, 4, 5, 6, 7);
     sqlite3_reset(st_session_resolve);
     return 0;
 }

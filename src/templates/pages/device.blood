@@ -79,7 +79,7 @@ pub fn device_page(state: str, user_code: str, client_name: str, client_ip: str,
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "device page states render (unit)" {
-    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64 }
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64, google_id: "".clone() }
     let pending: str = body_text(http.Response.html(200u16, device_page("pending".clone(), "ABCD-EFGH".clone(), "my agent".clone(), "[INFRA_IPV4_4907ca27ea34_LEN12]".clone(), "agent/1.0".clone(), "2 min ago".clone(), 8i64, user.clone(), "csrf", .None)))
     assert pending.contains("approve this device?")
     assert pending.contains("ABCD-EFGH")

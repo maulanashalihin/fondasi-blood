@@ -6,7 +6,7 @@
 namespace fondasi_blood
 
 fn test_cfg(path: str) -> Config {
-    Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
+    Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone(), google_client_id: "".clone(), google_client_secret: "".clone(), google_auth_url: "https://accounts.google.com/o/oauth2/v2/auth".clone(), google_token_url: "https://oauth2.googleapis.com/token".clone(), google_userinfo_url: "https://www.googleapis.com/oauth2/v2/userinfo".clone() }
 }
 
 fn body_text(res: http.Response) -> str {

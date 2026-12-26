@@ -29,7 +29,7 @@ test "error page renders (unit)" {
     assert anon.contains("404")
     assert anon.contains("&lt;missing&gt;")
     assert anon.contains("back home")
-    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64 }
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64, google_id: "".clone() }
     let authed: str = body_text(http.Response.html(500u16, error_page("500".clone(), "Something went wrong.".clone(), .Some(user), "csrf", .None)))
     assert authed.contains("500")
     assert authed.contains("Something went wrong.")

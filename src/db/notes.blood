@@ -100,7 +100,7 @@ test "db notes crud (db::notes parity)" {
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
-            let owner: Option<User> = create_user_via(wsink, "owner@t.id", "h", "", now_ms())
+            let owner: Option<User> = create_user_via(wsink, "owner@t.id", "h", "", now_ms(), "", 0i64)
             assert owner is .Some(_)
             let made: Option<Note> = create_note_via(wsink, "title one", "body one", 1i64, now_ms())
             assert made is .Some(_)

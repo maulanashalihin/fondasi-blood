@@ -20,19 +20,20 @@ pub fn purge_expired(path: str) -> () needs { Shim, std.sys.Clock, std.sys.Stdio
 
 pub fn find_user_by_session(path: str, token_hash: str) -> Option<User> needs { Shim, std.sys.Clock } fails { DbError } {
     let now: i64 = now_ms()
-    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
     let emailbuf: Vec<u8> = zero_buf(512u64)
     let passbuf: Vec<u8> = zero_buf(512u64)
     let namebuf: Vec<u8> = zero_buf(256u64)
     let rolebuf: Vec<u8> = zero_buf(64u64)
-    let rc: i32 = Shim.session_resolve(path, token_hash, now, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf)
+    let googlebuf: Vec<u8> = zero_buf(128u64)
+    let rc: i32 = Shim.session_resolve(path, token_hash, now, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf, mut googlebuf)
     if rc == 1 {
         return .None
     }
     if rc != 0 {
         fail DbError.Failed
     }
-    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf))
+    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf, googlebuf))
 }
 
 // --- tests (discovered by blood test; not part of the release binary) ---
@@ -49,7 +50,7 @@ test "db sessions lifecycle and expiry (db::sessions parity)" {
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
-            let u: Option<User> = create_user_via(wsink, "sess@t.id", "hash", "", now_ms())
+            let u: Option<User> = create_user_via(wsink, "sess@t.id", "hash", "", now_ms(), "", 0i64)
             assert u is .Some(_)
             let now: i64 = now_ms()
             assert create_session_via(wsink, "hash-live", 1i64, now, now + 3600000i64)

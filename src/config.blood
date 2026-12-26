@@ -37,10 +37,22 @@ pub struct Config {
     /// holds build-time inputs only). Default "public" relative
     /// to the working directory.
     pub public_dir: str,
+    /// Google OAuth (optional — button hidden and routes answer 400
+    /// when unset; both must be set together).
+    pub google_client_id: str,
+    pub google_client_secret: str,
+    pub google_auth_url: str,
+    pub google_token_url: str,
+    pub google_userinfo_url: str,
 }
 
 pub fn Config.is_prod(cfg: Config) -> bool {
     cfg.env == "prod"
+}
+
+/// Google OAuth is configured (login button shows, routes live).
+pub fn Config.google_enabled(cfg: Config) -> bool {
+    cfg.google_client_id.len() > 0u64 && cfg.google_client_secret.len() > 0u64
 }
 
 fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
@@ -115,6 +127,12 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
         problems.push("BASE_URL must not be localhost in prod")
     }
 
+    let google_client_id: str = env_or("GOOGLE_CLIENT_ID", "")
+    let google_client_secret: str = env_or("GOOGLE_CLIENT_SECRET", "")
+    if (google_client_id.len() == 0u64) != (google_client_secret.len() == 0u64) {
+        problems.push("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together (Google OAuth stays disabled otherwise)")
+    }
+
     if problems.len() == 0u64 {
         .Some(Config {
             port,
@@ -129,6 +147,11 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
             enable_json_api: env_bool("ENABLE_JSON_API", false),
             access_log,
             public_dir: env_or("PUBLIC_DIR", "public"),
+            google_client_id,
+            google_client_secret,
+            google_auth_url: env_or("GOOGLE_AUTH_URL", "https://accounts.google.com/o/oauth2/v2/auth"),
+            google_token_url: env_or("GOOGLE_TOKEN_URL", "https://oauth2.googleapis.com/token"),
+            google_userinfo_url: env_or("GOOGLE_USERINFO_URL", "https://www.googleapis.com/oauth2/v2/userinfo"),
         })
     } else {
         for problem: str in problems {
@@ -153,13 +176,17 @@ test "config load defaults and validation (config parity)" {
                 assert !c.bench_enabled && !c.trust_proxy && !c.enable_json_api
                 assert c.access_log == "on"
                 assert c.public_dir == "public"
+                assert c.google_client_id == "" && !c.google_enabled()
+                assert c.google_auth_url == "https://accounts.google.com/o/oauth2/v2/auth"
+                assert c.google_token_url == "https://oauth2.googleapis.com/token"
+                assert c.google_userinfo_url == "https://www.googleapis.com/oauth2/v2/userinfo"
                 assert !c.is_prod()
                 assert c.started_at_ms > 0i64
             }
             .None => assert false,
         }
     }
-    provide { std.sys.Env.Fixed(test_env([("PORT", "18080"), ("WORKERS", "4"), ("BIND_ADDR", "0.0.0.0"), ("APP_ENV", "prod"), ("BASE_URL", "https://example.com"), ("ENABLE_BENCH", "true"), ("TRUST_PROXY", "1"), ("ENABLE_JSON_API", "true"), ("ACCESS_LOG", "errors"), ("DB_PATH", "/tmp/fb-cfg.db"), ("PUBLIC_DIR", "/srv/public")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+    provide { std.sys.Env.Fixed(test_env([("PORT", "18080"), ("WORKERS", "4"), ("BIND_ADDR", "0.0.0.0"), ("APP_ENV", "prod"), ("BASE_URL", "https://example.com"), ("ENABLE_BENCH", "true"), ("TRUST_PROXY", "1"), ("ENABLE_JSON_API", "true"), ("ACCESS_LOG", "errors"), ("DB_PATH", "/tmp/fb-cfg.db"), ("PUBLIC_DIR", "/srv/public"), ("GOOGLE_CLIENT_ID", "cid"), ("GOOGLE_CLIENT_SECRET", "sec")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
         match load_config() {
             .Some(c) => {
                 assert c.port == 18080u16
@@ -170,6 +197,7 @@ test "config load defaults and validation (config parity)" {
                 assert c.bench_enabled && c.trust_proxy && c.enable_json_api
                 assert c.access_log == "errors"
                 assert c.public_dir == "/srv/public"
+                assert c.google_enabled()
             }
             .None => assert false,
         }
@@ -192,6 +220,7 @@ test "config load defaults and validation (config parity)" {
     provide { std.sys.Env.Fixed(test_env([("WORKERS", "99999999999999999999999")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
     provide { std.sys.Env.Fixed(test_env([("BIND_ADDR", "192.168.1.1")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
     provide { std.sys.Env.Fixed(test_env([("ACCESS_LOG", "verbose")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("GOOGLE_CLIENT_ID", "cid")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
     provide { std.sys.Env.Fixed(test_env([("BASE_URL", "ftp://example.com")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
     provide { std.sys.Env.Fixed(test_env([("APP_ENV", "prod"), ("BASE_URL", "http://localhost:9000")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
 }

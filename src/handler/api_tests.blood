@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "json api todos lifecycle (json_api_list_and_mutations parity)" {
-    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_api_todos.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -103,7 +103,7 @@ test "json api todos lifecycle (json_api_list_and_mutations parity)" {
 }
 
 test "json api notes lifecycle (json_api_mutations parity)" {
-    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_api_notes.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -150,7 +150,7 @@ test "json api notes lifecycle (json_api_mutations parity)" {
 }
 
 test "format=json surface gated by ENABLE_JSON_API (json_api parity)" {
-    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_fmtjson.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -173,7 +173,7 @@ test "format=json surface gated by ENABLE_JSON_API (json_api parity)" {
                 assert html_page.status == 200u16
                 assert body_text(html_page).contains("<!doctype")
             }
-            let json_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: true, access_log: "off", public_dir: "public".clone() }
+            let json_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: true, access_log: "off", public_dir: "public".clone(), google_client_id: "".clone(), google_client_secret: "".clone(), google_auth_url: "https://accounts.google.com/o/oauth2/v2/auth".clone(), google_token_url: "https://oauth2.googleapis.com/token".clone(), google_userinfo_url: "https://www.googleapis.com/oauth2/v2/userinfo".clone() }
             provide { FondasiAppTest(json_cfg, wsink) } {
                 let reg2: http.Response = http.call(http.Method.Post, "/register", "", "email=fmt2@t.id&password=password123")
                 assert reg2.status == 303u16
@@ -203,7 +203,7 @@ test "format=json surface gated by ENABLE_JSON_API (json_api parity)" {
 }
 
 test "api auth and body edges (v1_auth parity)" {
-    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_api_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -313,7 +313,7 @@ test "api auth and body edges (v1_auth parity)" {
 }
 
 test "api body limit, broken writer begin and register 500 (api/db parity)" {
-    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_bigbody.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -359,7 +359,7 @@ test "api body limit, broken writer begin and register 500 (api/db parity)" {
     }
     // Writer against an unopenable DB path: begin fails per batch and
     // every job replies None/false instead of trapping the actor.
-    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
         let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
         let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
@@ -368,7 +368,7 @@ test "api body limit, broken writer begin and register 500 (api/db parity)" {
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor("/tmp/fondasi_blood_test_missing_dir_9f3/app.db", wjobs) }
-            let made: Option<User> = create_user_via(wsink, "x@t.id", "h", "", now_ms())
+            let made: Option<User> = create_user_via(wsink, "x@t.id", "h", "", now_ms(), "", 0i64)
             assert made is .None
             assert !create_session_via(wsink, "h", 1i64, now_ms(), now_ms() + 1000i64)
             wjobs.close()

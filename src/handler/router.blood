@@ -68,7 +68,7 @@ fn rate_limited_body() -> http.Response {
     http.Response.text(429u16, "Too many attempts — try again in a minute.\n")
 }
 
-fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Fs } fails { DbError } {
+fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Request) -> http.Response needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Fs, http.Client } fails { DbError } {
     let is_post: bool = match req.method() {
         .Post => true,
         _ => false,
@@ -137,6 +137,8 @@ fn dispatch_worker(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: http.Re
         // App test lane has no streaming Outcome, so it 404s there.
         43u32 => http.Response.status(404u16),
         44u32 => public_file_route(cfg, mut req),
+        45u32 => google_login_route(cfg, mut req),
+        46u32 => google_callback_route(cfg, wsink, mut req)?,
         _ => http.Response.status(404u16),
     }
 }
@@ -222,6 +224,8 @@ fn register_app_routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
     b.add(http.Method.Post, "/bench/notes", 42u32)?
     b.add(http.Method.Get, "/events", 43u32)?
     b.add(http.Method.Get, "/public/*path", 44u32)?
+    b.add(http.Method.Get, "/auth/google", 45u32)?
+    b.add(http.Method.Get, "/auth/google/callback", 46u32)?
 }
 
 /// Reactor ticker: publishes the SSE `health` frame to the "health"
@@ -291,6 +295,8 @@ layer FondasiRoutes(cfg: Config): http.Exchange needs { http.SseHub } {
         b.add_with_plan(http.Method.Post, "/bench/notes", 42u32, http.BodyPlan.Worker {})?
         b.add_stream(http.Method.Get, "/events", 43u32)?
         b.add_with_plan(http.Method.Get, "/public/*path", 44u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/auth/google", 45u32, http.BodyPlan.Worker {})?
+        b.add_with_plan(http.Method.Get, "/auth/google/callback", 46u32, http.BodyPlan.Worker {})?
     }
 
     fn handle(meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -314,12 +320,12 @@ layer FondasiRoutes(cfg: Config): http.Exchange needs { http.SseHub } {
 }
 
 /// Production worker side: auth rate limit → dispatch → finish.
-layer FondasiWorker(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.WorkerHandler needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Fs } {
+layer FondasiWorker(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.WorkerHandler needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Fs, http.Client } {
     let auth_window: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
     let auth_count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        if (meta.route_id == 2u32 || meta.route_id == 4u32 || meta.route_id == 37u32 || meta.route_id == 38u32) && auth_rate_limited(auth_window, auth_count) {
+        if (meta.route_id == 2u32 || meta.route_id == 4u32 || meta.route_id == 37u32 || meta.route_id == 38u32 || meta.route_id == 45u32 || meta.route_id == 46u32) && auth_rate_limited(auth_window, auth_count) {
             return http.Outcome.Reply(apply_security_headers(cfg, rate_limited_body()))
         }
         let log_method: str = http.method_name(req.method())
@@ -344,7 +350,7 @@ layer FondasiWorker(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.WorkerHan
 /// App; writes go to the provided writer sink exactly as in production
 /// when the test forks `writer_actor`, or direct Shim writes when the
 /// test provides a sink whose writer it forks itself — see handler/*_tests.blood).
-layer FondasiAppTest(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.App needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Fs } {
+layer FondasiAppTest(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.App needs { Shim, std.sys.Clock, std.sys.Random, std.sys.Stdio, std.sys.Fs, http.Client } {
     let auth_window: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
     let auth_count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0u64)
 
@@ -357,7 +363,7 @@ layer FondasiAppTest(cfg: Config, wsink: std.sync.Sink<WriteJob>): http.App need
             return apply_security_headers(cfg, res)
         }
         let route: u32 = req.route_id()
-        if (route == 2u32 || route == 4u32 || route == 37u32 || route == 38u32) && auth_rate_limited(auth_window, auth_count) {
+        if (route == 2u32 || route == 4u32 || route == 37u32 || route == 38u32 || route == 45u32 || route == 46u32) && auth_rate_limited(auth_window, auth_count) {
             return apply_security_headers(cfg, rate_limited_body())
         }
         let resp: http.Response = try {

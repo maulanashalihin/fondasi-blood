@@ -11,6 +11,7 @@ pub struct User {
     role: str,
     email_verified_at: i64,
     created_at: i64,
+    google_id: str,
 }
 
 /// Display name (fondasi-rust `DisplayUser::display`): the set name,
@@ -44,7 +45,7 @@ pub fn initial_of_text(s: str) -> str {
     "?"
 }
 
-fn user_from_bufs(out: Vec<i64>, emailbuf: Vec<u8>, passbuf: Vec<u8>, namebuf: Vec<u8>, rolebuf: Vec<u8>) -> User {
+fn user_from_bufs(out: Vec<i64>, emailbuf: Vec<u8>, passbuf: Vec<u8>, namebuf: Vec<u8>, rolebuf: Vec<u8>, googlebuf: Vec<u8>) -> User {
     User {
         id: out[0u64],
         email: str_from_buf(emailbuf, out[2u64].to_u64()),
@@ -53,23 +54,47 @@ fn user_from_bufs(out: Vec<i64>, emailbuf: Vec<u8>, passbuf: Vec<u8>, namebuf: V
         role: str_from_buf(rolebuf, out[5u64].to_u64()),
         email_verified_at: out[6u64],
         created_at: out[1u64],
+        google_id: str_from_buf(googlebuf, out[7u64].to_u64()),
     }
 }
 
 pub fn find_user_by_email(path: str, email: str) -> Option<User> needs { Shim } fails { DbError } {
-    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
     let emailbuf: Vec<u8> = zero_buf(512u64)
     let passbuf: Vec<u8> = zero_buf(512u64)
     let namebuf: Vec<u8> = zero_buf(256u64)
     let rolebuf: Vec<u8> = zero_buf(64u64)
-    let rc: i32 = Shim.user_by_email(path, email, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf)
+    let googlebuf: Vec<u8> = zero_buf(128u64)
+    let rc: i32 = Shim.user_by_email(path, email, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf, mut googlebuf)
     if rc == 1 {
         return .None
     }
     if rc != 0 {
         fail DbError.Failed
     }
-    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf))
+    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf, googlebuf))
+}
+
+/// Linked Google account lookup (fondasi-rust `by_google_id` parity).
+/// Empty gid (password-only accounts) never matches.
+pub fn find_user_by_google_id(path: str, gid: str) -> Option<User> needs { Shim } fails { DbError } {
+    if gid.len() == 0u64 {
+        return .None
+    }
+    let out: Vec<i64> = [0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64]
+    let emailbuf: Vec<u8> = zero_buf(512u64)
+    let passbuf: Vec<u8> = zero_buf(512u64)
+    let namebuf: Vec<u8> = zero_buf(256u64)
+    let rolebuf: Vec<u8> = zero_buf(64u64)
+    let googlebuf: Vec<u8> = zero_buf(128u64)
+    let rc: i32 = Shim.user_by_google_id(path, gid, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf, mut googlebuf)
+    if rc == 1 {
+        return .None
+    }
+    if rc != 0 {
+        fail DbError.Failed
+    }
+    .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf, googlebuf))
 }
 
 /// Total registered users (admin overview stat — a COUNT in SQL).
@@ -121,6 +146,7 @@ pub fn list_recent_users(path: str, limit: i64) -> Vec<User> needs { Shim } fail
                 role,
                 email_verified_at: vals[5u64 * i + 1u64],
                 created_at: vals[5u64 * i + 2u64],
+                google_id: "".clone(),
             })
             eoff = eoff + el
             roff = roff + rl
@@ -143,9 +169,9 @@ test "db users lifecycle (db::users parity)" {
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
-            let u1: Option<User> = create_user_via(wsink, "one@t.id", "hash1", "One", now_ms())
+            let u1: Option<User> = create_user_via(wsink, "one@t.id", "hash1", "One", now_ms(), "", 0i64)
             assert u1 is .Some(_)
-            let u2: Option<User> = create_user_via(wsink, "two@t.id", "hash2", "", now_ms())
+            let u2: Option<User> = create_user_via(wsink, "two@t.id", "hash2", "", now_ms(), "", 0i64)
             assert u2 is .Some(_)
             // Writer replies only after COMMIT: reads see the rows at once.
             let found: Option<User> = try { find_user_by_email(db_path, "one@t.id")? } catch { _ => .None }
@@ -178,6 +204,27 @@ test "db users lifecycle (db::users parity)" {
                 .None => assert false,
             }
             assert !update_user_name_via(wsink, 9999i64, "Ghost")
+            // Google link: OAuth-only create, find by google_id, link once.
+            let gu: Option<User> = create_user_via(wsink, "guser@t.id", "".clone(), "G User", now_ms(), "gid-1", now_ms())
+            match gu {
+                .Some(u) => {
+                    assert u.google_id == "gid-1"
+                    assert u.email_verified_at > 0i64
+                }
+                .None => assert false,
+            }
+            let by_g: Option<User> = try { find_user_by_google_id(db_path, "gid-1")? } catch { _ => .None }
+            match by_g {
+                .Some(u) => assert u.email == "guser@t.id",
+                .None => assert false,
+            }
+            assert link_google_via(wsink, uid, "gid-2")
+            assert !link_google_via(wsink, uid, "gid-3")
+            let linked: Option<User> = try { find_user_by_email(db_path, "one@t.id")? } catch { _ => .None }
+            match linked {
+                .Some(u) => assert u.google_id == "gid-2",
+                .None => assert false,
+            }
             wjobs.close()
             std.tasks.Task.join_ok<()>(move wh)
         }

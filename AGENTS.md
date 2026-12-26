@@ -147,7 +147,8 @@ code structurally consistent.
    `input.css` only for tokens/base/keyframes/the sidebar-collapse
    rules/Alpine transition hooks.
 
-9. **Machine group** (route ids 27–43 in `handler/router.blood`):
+9. **Machine group** (route ids 27–43, plus public files 44 and
+   Google OAuth 45–46, in `handler/router.blood`):
    Bearer JSON API (`/api/v1/todos|notes` CRUD mirroring Rust shapes
    and error texts), device flow (`/api/v1/device/start|token` +
    `/device` approval pages), `GET /events` SSE (SseHub "health"
@@ -163,8 +164,9 @@ code structurally consistent.
    (default off) exactly like Rust. Deviations from Rust that are
    deliberate until mail lands: register duplicates get an adapted
    anti-enumeration copy ("Account created — please sign in."), and
-   there is no email verification / password-reset / OAuth surface
-   at all (no TLS/HTTP client in Blood yet).
+   there is no email verification / password-reset surface at all
+   (the mail flow is deferred; Google OAuth needs no mail and works
+   over the http pkg client — see handler/google.blood).
 
 ## Auth invariants (do not break)
 

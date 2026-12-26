@@ -215,12 +215,12 @@ pub fn api_keys_page(tokens: Vec<ApiToken>, new_key: Option<str>, error: Option<
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "settings pages render (unit)" {
-    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "admin".clone(), email_verified_at: 1i64, created_at: 0i64 }
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "admin".clone(), email_verified_at: 1i64, created_at: 0i64, google_id: "".clone() }
     let prof: str = body_text(http.Response.html(200u16, profile_page(user.clone(), "csrf", .None, "Ada".clone(), .None, .Some("current password is wrong".clone()), .None, .None)))
     assert prof.contains("Ada")
     assert prof.contains("verified</span>")
     assert prof.contains("current password is wrong")
-    let bob: User = User { id: 2i64, email: "bob@example.com".clone(), pass_hash: "x".clone(), name: "".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64 }
+    let bob: User = User { id: 2i64, email: "bob@example.com".clone(), pass_hash: "x".clone(), name: "".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64, google_id: "".clone() }
     let prof2: str = body_text(http.Response.html(200u16, profile_page(bob, "csrf", .None, "".clone(), .None, .None, .None, .None)))
     assert prof2.contains("unverified")
     assert prof2.contains("bob@example.com")

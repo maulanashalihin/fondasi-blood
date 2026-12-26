@@ -80,7 +80,7 @@ test "db device transitions (db::device parity)" {
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
-            let u: Option<User> = create_user_via(wsink, "devdb@t.id", "h", "", now_ms())
+            let u: Option<User> = create_user_via(wsink, "devdb@t.id", "h", "", now_ms(), "", 0i64)
             assert u is .Some(_)
             let now: i64 = now_ms()
             assert create_device_code_via(wsink, "dhash1", "ABCD-2345", "client", "1.2.3.4", "ua", now + 600000i64, now)

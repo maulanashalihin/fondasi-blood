@@ -40,7 +40,7 @@ fn ensure_db_parent(path: str) -> () needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, Shim, std.sys.Stdio, std.sys.Fs } {
+fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, Shim, std.sys.Stdio, std.sys.Fs, http.Client } {
     let limit: u64 = http.WorkerPool.max_workers()
     let w: u64 = if cfg.workers > limit { limit } else { cfg.workers }
     let pool: http.WorkerPool = http.WorkerPool.new(http.WorkerConfig { offload: http.OffloadOptions { max_in_flight: 1024u64 }, workers: w }) catch {
@@ -105,7 +105,7 @@ pub fn main() -> u8 needs { std.sys.Host } {
                     ensure_db_parent(cfg.db_path)
                     if init_db(cfg.db_path) {
                         purge_expired(cfg.db_path.clone())
-                        provide { http.DnsLookup, std.tasks.PoolTasks } {
+                        provide { http.DnsLookup, std.tasks.PoolTasks, http.Client.Live } {
                             run_server(cfg)
                         }
                     } else {
