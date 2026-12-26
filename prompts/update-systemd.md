@@ -45,7 +45,7 @@ report at the first red check.
 4. **Swap** (keep the old binary as `server.prev`):
 
    ```sh
-   ssh SERVER "systemctl stop APP && cp /opt/APP/server /opt/APP/server.prev && install -m 0755 /tmp/APP.new /opt/APP/server && systemctl start APP"
+   ssh SERVER "systemctl stop APP && cp /opt/APP/server /opt/APP/server.prev && install -m 0755 /tmp/APP.new /opt/APP/server && mkdir -p /opt/APP/public && systemctl start APP"
    ```
 
 5. **Verify**: `ssh SERVER "curl -fsS http://127.0.0.1:<PORT>/healthz"` →

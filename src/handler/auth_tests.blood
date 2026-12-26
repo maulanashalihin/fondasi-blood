@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "login rejects wrong password and accepts the right one" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_login.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -64,7 +64,7 @@ test "login rejects wrong password and accepts the right one" {
 }
 
 test "register validation and taken email (register_validation_and_taken parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_register.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -112,7 +112,7 @@ test "register validation and taken email (register_validation_and_taken parity)
 }
 
 test "login next redirect is safe (login_next_redirect_is_safe parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_next.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -157,7 +157,7 @@ test "login next redirect is safe (login_next_redirect_is_safe parity)" {
 }
 
 test "remember-me extends session (remember_me_extends_session parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_remember.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -188,7 +188,7 @@ test "remember-me extends session (remember_me_extends_session parity)" {
 }
 
 test "profile ops (profile_ops parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_profile.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -273,7 +273,7 @@ test "profile ops (profile_ops parity)" {
 }
 
 test "admin guards and page (admin_page_forbidden_then_allowed parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_admin.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -314,7 +314,7 @@ test "admin guards and page (admin_page_forbidden_then_allowed parity)" {
 }
 
 test "api keys lifecycle (api_keys_page_lifecycle parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_apikeys.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -377,7 +377,7 @@ test "api keys lifecycle (api_keys_page_lifecycle parity)" {
 }
 
 test "profile edges and password-less account (profile_ops parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_profile_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -447,7 +447,7 @@ test "profile edges and password-less account (profile_ops parity)" {
 }
 
 test "admin verified badge and api key guards (admin/api_keys parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_admin_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -502,7 +502,7 @@ test "admin verified badge and api key guards (admin/api_keys parity)" {
 }
 
 test "auth next field, email preservation and device requested-from (templates parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_misc2.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -529,7 +529,7 @@ test "auth next field, email preservation and device requested-from (templates p
                 let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=misc2@t.id&password=password123")
                 assert reg.status == 303u16
             }
-            let trust_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: true, enable_json_api: false, access_log: "off" }
+            let trust_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: true, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(trust_cfg, wsink) } {
                 let login: http.Response = http.call(http.Method.Post, "/login", "", "email=misc2@t.id&password=password123")
                 assert login.status == 303u16

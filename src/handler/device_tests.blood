@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "device flow happy path (device_flow_happy_path parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_device.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -84,7 +84,7 @@ test "device flow happy path (device_flow_happy_path parity)" {
 }
 
 test "device deny and expiry (device_deny_and_expiry parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_device2.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -158,7 +158,7 @@ test "device deny and expiry (device_deny_and_expiry parity)" {
 }
 
 test "device page states and edges (device parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_device_states.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -255,7 +255,7 @@ test "device page states and edges (device parity)" {
                 let bogus_deny: http.Response = http.call(http.Method.Post, "/device/deny", cookie_headers(token.clone(), false), "user_code=NOPE-0000")
                 assert body_text(bogus_deny).contains("code not valid")
             }
-            let trust_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: true, enable_json_api: false, access_log: "off" }
+            let trust_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: true, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(trust_cfg, wsink) } {
                 let s1: http.Response = http.call(http.Method.Post, "/api/v1/device/start", "Content-Type: application/json\r\nCF-Connecting-IP: 203.0.113.9\r\n", "{}")
                 assert s1.status == 200u16

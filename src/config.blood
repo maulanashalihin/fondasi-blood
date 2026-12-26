@@ -32,6 +32,11 @@ pub struct Config {
     /// Access log mode (fondasi-rust ACCESS_LOG parity): "on" (every
     /// worker-handled request), "errors" (status >= 400 only), "off".
     pub access_log: str,
+    /// Directory of hand-placed files served at /public/<path>
+    /// (fondasi-rust web/public parity; rooted here because web/
+    /// holds build-time inputs only). Default "public" relative
+    /// to the working directory.
+    pub public_dir: str,
 }
 
 pub fn Config.is_prod(cfg: Config) -> bool {
@@ -123,6 +128,7 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
             trust_proxy: env_bool("TRUST_PROXY", false),
             enable_json_api: env_bool("ENABLE_JSON_API", false),
             access_log,
+            public_dir: env_or("PUBLIC_DIR", "public"),
         })
     } else {
         for problem: str in problems {
@@ -146,13 +152,14 @@ test "config load defaults and validation (config parity)" {
                 assert c.workers == 16u64
                 assert !c.bench_enabled && !c.trust_proxy && !c.enable_json_api
                 assert c.access_log == "on"
+                assert c.public_dir == "public"
                 assert !c.is_prod()
                 assert c.started_at_ms > 0i64
             }
             .None => assert false,
         }
     }
-    provide { std.sys.Env.Fixed(test_env([("PORT", "18080"), ("WORKERS", "4"), ("BIND_ADDR", "0.0.0.0"), ("APP_ENV", "prod"), ("BASE_URL", "https://example.com"), ("ENABLE_BENCH", "true"), ("TRUST_PROXY", "1"), ("ENABLE_JSON_API", "true"), ("ACCESS_LOG", "errors"), ("DB_PATH", "/tmp/fb-cfg.db")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+    provide { std.sys.Env.Fixed(test_env([("PORT", "18080"), ("WORKERS", "4"), ("BIND_ADDR", "0.0.0.0"), ("APP_ENV", "prod"), ("BASE_URL", "https://example.com"), ("ENABLE_BENCH", "true"), ("TRUST_PROXY", "1"), ("ENABLE_JSON_API", "true"), ("ACCESS_LOG", "errors"), ("DB_PATH", "/tmp/fb-cfg.db"), ("PUBLIC_DIR", "/srv/public")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
         match load_config() {
             .Some(c) => {
                 assert c.port == 18080u16
@@ -162,6 +169,7 @@ test "config load defaults and validation (config parity)" {
                 assert c.workers == 4u64
                 assert c.bench_enabled && c.trust_proxy && c.enable_json_api
                 assert c.access_log == "errors"
+                assert c.public_dir == "/srv/public"
             }
             .None => assert false,
         }

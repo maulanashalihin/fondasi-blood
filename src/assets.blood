@@ -1,9 +1,10 @@
 /// Embedded static assets. Serving CSS/JS from constants keeps the
 /// starter to exactly one deployable artifact (the binary) plus the
-/// `.env` file: no `web/` folder to sync at runtime, no hashing
-/// manifest to maintain (fingerprints are content hashes, computed
-/// by `asset_path`). When you outgrow this, serve a directory with
-/// `http.open_static_file` behind the same routes.
+/// `.env` file: no hashing manifest to maintain (fingerprints are
+/// content hashes, computed by `asset_path`). The one exception is
+/// `public/` (hand-placed files at /public/<path>, served from
+/// disk by handler/public.blood) — sync that folder beside the
+/// binary on deploy; everything else stays embedded.
 ///
 /// The stylesheet is Tailwind v4 compiled from
 /// `web/assets/input.css` (see `./scripts/dev.sh css`): the `:root` /

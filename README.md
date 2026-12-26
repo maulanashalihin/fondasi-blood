@@ -362,6 +362,7 @@ both define them):
 | `PORT` | `8082` | listen port (1–65535) |
 | `BIND_ADDR` | `127.0.0.1` | bind address; `0.0.0.0` only when an edge/proxy reaches this port directly (e.g. Cloudflare Origin Rule) |
 | `DB_PATH` | `./data/app.db` | SQLite file; parent dirs are created |
+| `PUBLIC_DIR` | `public` | hand-placed files served at `/public/<path>` (operator-owned, sync beside the binary) |
 | `BASE_URL` | `http://localhost:8082` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
 | `WORKERS` | `16` | Worker-pool size for DB routes (1–1024, clamped to host limit). More = deeper write batches, more read contention |
@@ -407,6 +408,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 └── test_support.blood shared test helpers (unit tests colocate in module files)
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
 web/static/favicon.svg  favicon artwork + README logo (embedded as FAVICON_SVG, Blood-red slab)
+public/               hand-placed files served at /public/<name> (1-day cache; version filenames to bust)
 justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
 prompts/            deploy-systemd.md, update-systemd.md

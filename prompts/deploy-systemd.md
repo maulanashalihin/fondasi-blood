@@ -44,7 +44,7 @@ Placeholders:
 
    ```sh
    ssh SERVER "id APP || useradd --system --create-home --home-dir /opt/APP APP"
-   ssh SERVER "mkdir -p /opt/APP/data && chown -R APP:APP /opt/APP"
+   ssh SERVER "mkdir -p /opt/APP/data /opt/APP/public && chown -R APP:APP /opt/APP"
    ```
 
 3. **Ship and verify the hash** (never stop the working binary before

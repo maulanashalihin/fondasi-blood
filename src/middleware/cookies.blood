@@ -43,7 +43,7 @@ test "cookie helper edges (cookies parity)" {
     assert plain.contains("n=v")
     assert plain.contains("Max-Age=60")
     assert !plain.contains("Secure")
-    let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: "/tmp/fondasi_blood_test_cookies.db", base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+    let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: "/tmp/fondasi_blood_test_cookies.db", base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
     let secured: str = cookie_header(prod_cfg.clone(), "n", "v", 60u64)
     assert secured.contains("Secure")
     let cleared: str = clear_cookie_header(dev.clone(), "n")

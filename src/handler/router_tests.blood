@@ -7,7 +7,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "home, health and static assets respond" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_home.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -75,7 +75,7 @@ test "home, health and static assets respond" {
 }
 
 test "healthz json envelope (healthz_ok + health_json parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_healthz.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -108,7 +108,7 @@ test "healthz json envelope (healthz_ok + health_json parity)" {
 }
 
 test "security.txt and favicon.ico (not_found_and_security_txt parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_misc.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -143,7 +143,7 @@ test "security.txt and favicon.ico (not_found_and_security_txt parity)" {
 }
 
 test "prod csrf field and header token (prod_csrf + prod_csrf_header_token parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_csrf.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -154,7 +154,7 @@ test "prod csrf field and header token (prod_csrf + prod_csrf_header_token parit
         defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
         scope {
             let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
-            let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(prod_cfg.clone(), wsink) } {
                 match hash_password("password123") {
                     .Some(hash) => {
@@ -194,7 +194,7 @@ test "prod csrf field and header token (prod_csrf + prod_csrf_header_token parit
 }
 
 test "bench harness gated by ENABLE_BENCH (bench parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_bench.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -209,7 +209,7 @@ test "bench harness gated by ENABLE_BENCH (bench parity)" {
                 let off: http.Response = http.call(http.Method.Get, "/bench/notes")
                 assert off.status == 404u16
             }
-            let bench_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: true, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            let bench_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: true, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(bench_cfg, wsink) } {
                 // Seed user id 1 (bench rows are user_id=1 by design).
                 let reg: http.Response = http.call(http.Method.Post, "/register", "", "email=bench@t.id&password=password123")
@@ -238,7 +238,7 @@ test "bench harness gated by ENABLE_BENCH (bench parity)" {
 }
 
 test "session expiry enforced and boot purge sweeps (purge parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_purge.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -276,7 +276,7 @@ test "session expiry enforced and boot purge sweeps (purge parity)" {
 }
 
 test "security headers, request id and cache contract (security/requestid/cache parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_security.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -322,7 +322,7 @@ test "security headers, request id and cache contract (security/requestid/cache 
                 assert reg.status == 303u16
                 assert !header_or(reg, "Set-Cookie").contains("Secure")
             }
-            let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(prod_cfg.clone(), wsink) } {
                 let page: http.Response = http.call(http.Method.Get, "/login")
                 assert page.status == 200u16
@@ -343,7 +343,7 @@ test "security headers, request id and cache contract (security/requestid/cache 
 }
 
 test "static contract, traversal and events lane (static parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_static.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -425,7 +425,7 @@ test "static contract, traversal and events lane (static parity)" {
 }
 
 test "shell rendering contracts (theme_toggle/nav/forms/display-name parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_shell.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -508,7 +508,7 @@ test "shell rendering contracts (theme_toggle/nav/forms/display-name parity)" {
 }
 
 test "flash toast rendering (flash_toast_call_maps_kinds parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_flash.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -565,7 +565,7 @@ test "flash toast rendering (flash_toast_call_maps_kinds parity)" {
 }
 
 test "bench edges (bench parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_bench_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -580,7 +580,7 @@ test "bench edges (bench parity)" {
                 let off_post: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"x\",\"body\":\"y\"}")
                 assert off_post.status == 404u16
             }
-            let bench_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: true, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            let bench_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: true, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(bench_cfg, wsink) } {
                 // No user 1 yet: the FK makes the writer refuse -> 500.
                 let orphan: http.Response = http.call(http.Method.Post, "/bench/notes", "Content-Type: application/json\r\n", "{\"title\":\"x\",\"body\":\"y\"}")
@@ -613,7 +613,7 @@ test "bench edges (bench parity)" {
 }
 
 test "broken db health and errors (healthz_broken_db_is_503 + broken_table_500s parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let broken_path: str = "/tmp/fondasi_blood_test_missing_dir_9f3/app.db"
         let wjobs0: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
         let raw0: std.sync.Sink<WriteJob> = wjobs0.sink()
@@ -622,7 +622,7 @@ test "broken db health and errors (healthz_broken_db_is_503 + broken_table_500s 
         defer wsink0.release()
         defer std.sync.Channel.close_drain(move wjobs0) { move j => consume_write_reply(j) }
         scope {
-            let broken_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: broken_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+            let broken_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: broken_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(broken_cfg, wsink0) } {
                 let zh: http.Response = http.call(http.Method.Get, "/healthz")
                 assert zh.status == 503u16
@@ -637,7 +637,7 @@ test "broken db health and errors (healthz_broken_db_is_503 + broken_table_500s 
             }
         }
     }
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_broken.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -687,7 +687,7 @@ test "auth rate limiter (ratelimit limit_and_reset parity)" {
         window.store(0u64, std.sync.Ordering.Release)
         assert !auth_rate_limited(window, count)
     }
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_ratelimit.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -710,6 +710,57 @@ test "auth rate limiter (ratelimit limit_and_reset parity)" {
                     }
                     i = i + 1u64
                 }
+            }
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
+
+test "public files served from disk (public parity)" {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_public.db"
+        reset_db(db_path)
+        try {
+            std.sys.Fs.make_dir_all("/tmp/pubtest/sub")?
+            std.sys.Fs.write("/tmp/pubtest/hello.txt", std.bytes.of_str("hello public"))?
+            std.sys.Fs.write("/tmp/pubtest/sub/deep.txt", std.bytes.of_str("deep file"))?
+            std.sys.Fs.write("/tmp/pubsecret.txt", std.bytes.of_str("secret"))?
+        } catch {
+            _ => assert false,
+        }
+        let cfg: Config = test_cfg(db_path)
+        cfg.public_dir = "/tmp/pubtest".clone()
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            provide { FondasiAppTest(cfg, wsink) } {
+                let hello: http.Response = http.call(http.Method.Get, "/public/hello.txt")
+                assert hello.status == 200u16
+                match hello.header("Cache-Control") {
+                    .Some(cc) => assert cc.contains("max-age=86400"),
+                    .None => assert false,
+                }
+                let hello_body: str = try { std.text.from_utf8_slice(hello.body.as_bytes())? } catch { _ => "" }
+                assert hello_body == "hello public"
+                let deep: http.Response = http.call(http.Method.Get, "/public/sub/deep.txt")
+                assert deep.status == 200u16
+                let deep_body: str = try { std.text.from_utf8_slice(deep.body.as_bytes())? } catch { _ => "" }
+                assert deep_body == "deep file"
+                let missing: http.Response = http.call(http.Method.Get, "/public/nope.txt")
+                assert missing.status == 404u16
+                let trav: http.Response = http.call(http.Method.Get, "/public/../pubsecret.txt")
+                assert trav.status == 404u16
+                assert !body_text(trav).contains("secret")
+                let trav2: http.Response = http.call(http.Method.Get, "/public/%2e%2e/pubsecret.txt")
+                assert trav2.status == 404u16
+                let dir: http.Response = http.call(http.Method.Get, "/public/")
+                assert dir.status == 404u16
             }
             wjobs.close()
             std.tasks.Task.join_ok<()>(move wh)

@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "register → todos CRUD → logout over HTTP" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_crud.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -85,7 +85,7 @@ test "register → todos CRUD → logout over HTTP" {
 }
 
 test "todos plain posts and validation branches (todos_ops/plain_delete_redirects parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_todosplain.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -170,7 +170,7 @@ test "todos plain posts and validation branches (todos_ops/plain_delete_redirect
 }
 
 test "todos pagination and format=json accept (todos_ops parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_pagination.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -227,7 +227,7 @@ test "todos pagination and format=json accept (todos_ops parity)" {
                 assert body_text(page_far.clone()).contains("page 999999999 / 2")
                 assert body_text(page_far).contains("No tasks yet")
             }
-            let json_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: true, access_log: "off" }
+            let json_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: db_path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: true, access_log: "off", public_dir: "public".clone() }
             provide { FondasiAppTest(json_cfg, wsink) } {
                 // Accept-based negotiation works without ?format=json.
                 let login: http.Response = http.call(http.Method.Post, "/login", "", "email=page@t.id&password=password123")

@@ -1,0 +1,23 @@
+/// Hand-placed files served from `cfg.public_dir` (default
+/// `public/`, repo root relative to the working directory) at
+/// `/public/<path>` — fondasi-rust `web/public/` parity, placed at
+/// the root here because Blood's `web/` tree holds build-time
+/// inputs only (Tailwind sources, the embedded favicon) while this
+/// folder is runtime operator territory, beside `data/`. This is
+/// the one part of the app served from disk instead of embedded
+/// constants: drop images, fonts, or skill catalogs in the folder
+/// and they are live at `/public/<name>` with a 1-day cache
+/// (version filenames, e.g. `inter-v1.woff2`, to bust it).
+///
+/// Serving is `http.serve_file` with symlinks forbidden: the
+/// directory tree must be operator-owned (trusted root), paths
+/// cannot escape it, and the pkg handles content types, ETags,
+/// ranges, and the buffered-size ceiling. Directories have no
+/// index here (`index: .None`) — `/public/` itself 404s.
+namespace fondasi_blood
+
+pub fn public_file_route(cfg: Config, mut req: http.Request) -> http.Response needs { std.sys.Fs } {
+    let raw: str = req.param(0u64) ?? ""
+    let root: std.path.OsPath = std.path.OsPath.from_str(cfg.public_dir.clone())
+    http.serve_file(root, raw, req, http.FileOptions { index: .None, cache_control: .Some("public, max-age=86400".clone()), nosniff: false })
+}

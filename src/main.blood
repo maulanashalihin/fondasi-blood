@@ -1,7 +1,8 @@
 /// fondasi-blood entry point: load config → open the SQLite shim and
 /// migrate → serve via Exchange + WorkerLane with a group-commit writer
-/// actor. One static binary; the only other files it needs are `.env`
-/// and (optionally) the database itself.
+/// actor. One static binary; the only other files it needs are `.env`,
+/// (optionally) the database itself, and hand-placed files under
+/// `public/` when present.
 namespace fondasi_blood
 
 /// Create the DB file's parent directory when the path has one, so a
@@ -39,7 +40,7 @@ fn ensure_db_parent(path: str) -> () needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, Shim, std.sys.Stdio } {
+fn run_server(cfg: Config) -> u8 needs { http.HostLookup, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.tasks.Tasks, Shim, std.sys.Stdio, std.sys.Fs } {
     let limit: u64 = http.WorkerPool.max_workers()
     let w: u64 = if cfg.workers > limit { limit } else { cfg.workers }
     let pool: http.WorkerPool = http.WorkerPool.new(http.WorkerConfig { offload: http.OffloadOptions { max_in_flight: 1024u64 }, workers: w }) catch {
