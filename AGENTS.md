@@ -50,7 +50,7 @@ code structurally consistent.
    domain = `src/db/<domain>.blood` (+ shim prepared statement in
    `ffi/shim.c` when the query shape is new) +
    `src/handler/<domain>.blood` + page functions in
-   `src/templates/pages.blood` + checks in `src/validate.blood` + one
+   `src/templates/pages/<page>.blood` + checks in `src/validate.blood` + one
    route id/arm in `src/handler/router.blood` (both registrations).
    Never register routes anywhere else.
 2. **All DB access lives in `src/db/`** as one typed function per query

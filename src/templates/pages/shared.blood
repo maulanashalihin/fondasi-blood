@@ -1,0 +1,66 @@
+/// Shared form/page helpers for the page builders under pages/:
+/// attribute escaping, the inline error alert, and the labelled
+/// text field used by the auth and profile forms.
+namespace fondasi_blood
+
+/// Escape a string for a double-quoted HTML attribute value. Needed
+/// where a tag is emitted via raw_trusted (Buffer.open would escape,
+/// raw interpolation does not).
+fn attr_escape(s: str) -> str {
+    s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;")
+}
+
+fn alert_error(mut b: html.Buffer, msg: str) {
+    b.open("div", [("class", "mt-4 flex items-start gap-2 rounded-2xl border border-destructive/30 bg-destructive/10 p-3.5 text-sm font-medium text-destructive"), ("role", "alert")])
+    b.raw_trusted(icon_svg("alert", "mt-0.5 h-4 w-4 shrink-0"))
+    b.open("span", [])
+    b.text(msg)
+    b.close("span")
+    b.close("div")
+}
+
+fn text_field(mut b: html.Buffer, label: str, label_suffix: str, input_type: str, name: str, value: str, autocomplete: str, placeholder: str, error: Option<str>) {
+    b.open("label", [("class", "flex flex-col gap-1.5 text-sm"), ("for", name.clone())])
+    b.open("span", [("class", "font-medium text-foreground")])
+    b.text(label)
+    if label_suffix.len() > 0u64 {
+        b.open("span", [("class", "font-normal text-muted-foreground")])
+        b.text(label_suffix)
+        b.close("span")
+    }
+    b.close("span")
+    let input_cls: str = match error {
+        .Some(_) => "min-h-[44px] w-full rounded-full border border-destructive bg-background px-4 text-base text-foreground outline-none transition placeholder:text-muted-foreground focus:border-destructive focus:ring-2 focus:ring-destructive/25",
+        .None => "min-h-[44px] w-full rounded-full border border-border bg-background px-4 text-base text-foreground outline-none transition placeholder:text-muted-foreground focus:border-foreground/40 focus:ring-2 focus:ring-ring/40",
+    }
+    let attrs: Vec<(str, str)> = [
+        ("type", input_type.clone()),
+        ("name", name.clone()),
+        ("id", name.clone()),
+        ("value", value.clone()),
+        ("required", ""),
+        ("autocomplete", autocomplete.clone()),
+        ("class", input_cls),
+    ]
+    if placeholder.len() > 0u64 {
+        attrs.push(("placeholder", placeholder.clone()))
+    }
+    match error {
+        .Some(msg) => {
+            let err_id: str = "${name}-err"
+            attrs.push(("aria-invalid", "true"))
+            attrs.push(("aria-describedby", err_id.clone()))
+            b.void_element("input", attrs)
+            b.open("span", [("class", "flex items-start gap-1.5 text-sm font-medium text-destructive"), ("id", err_id), ("role", "alert")])
+            b.raw_trusted(icon_svg("alert", "mt-0.5 h-3.5 w-3.5 shrink-0"))
+            b.open("span", [])
+            b.text(msg)
+            b.close("span")
+            b.close("span")
+        }
+        .None => {
+            b.void_element("input", attrs)
+        }
+    }
+    b.close("label")
+}

@@ -1,0 +1,94 @@
+/// Login + register pages (shared auth_page form builder).
+namespace fondasi_blood
+
+fn auth_page(heading: str, description: str, action: str, submit: str, autocomplete: str, csrf: str, flash: Option<Flash>, top_error: Option<str>, email_err: Option<str>, password_err: Option<str>, email: str, switch_text: str, other_link: str, other_text: str, next: str, remember: bool) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<div class='mb-6 flex justify-center'>")
+    brand_lockup(mut b)
+    b.raw_trusted("</div>")
+    b.open("h1", [("class", "text-2xl font-semibold tracking-tight text-foreground")])
+    b.text(heading)
+    b.close("h1")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text(description)
+    b.close("p")
+    match top_error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    let is_register: bool = action == "/register"
+    let email_ph: str = if is_register { "you@example.com".clone() } else { "".clone() }
+    let pw_ph: str = if is_register { "••••••••".clone() } else { "".clone() }
+    let pw_suffix: str = if is_register { "(min 8)".clone() } else { "".clone() }
+    let pw_label: str = if is_register { "password ".clone() } else { "password".clone() }
+    b.open("form", [("method", "post"), ("action", action.clone()), ("novalidate", ""), ("class", "mt-5 flex flex-col gap-3")])
+    hidden_csrf(mut b, csrf)
+    if next.len() > 0u64 {
+        b.void_element("input", [("type", "hidden"), ("name", "next"), ("value", next.clone())])
+    }
+    text_field(mut b, "email", "", "email", "email", email, "email", email_ph, email_err)
+    text_field(mut b, pw_label, pw_suffix, "password", "password", "", autocomplete, pw_ph, password_err)
+    if is_register {
+        text_field(mut b, "display name", "(optional)", "text", "name", "", "nickname", "Ada Lovelace", .None)
+    }
+    if remember {
+        b.raw_trusted("<label class='flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-muted-foreground select-none'><input type='checkbox' name='remember' value='1' class='h-4 w-4 shrink-0 rounded accent-foreground'/>remember me for 90 days</label>")
+    }
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text(submit)
+    b.close("button")
+    b.close("form")
+    let card: html.Html = b.finish()
+
+    let below: html.Buffer = html.Buffer.new()
+    below.open("p", [("class", "mt-4 text-center text-sm text-muted-foreground")])
+    below.text(switch_text)
+    below.open("a", [("href", other_link.clone()), ("class", "font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground focus-visible:rounded focus-visible:outline-2 focus-visible:outline-foreground")])
+    below.text(other_text)
+    below.close("a")
+    below.close("p")
+
+    auth_layout(heading, csrf, flash, card, below.finish())
+}
+
+pub fn login_page(csrf: str, flash: Option<Flash>, top_error: Option<str>, email: str, email_err: Option<str>, password_err: Option<str>, next: str) -> html.Html {
+    auth_page(
+        "welcome back",
+        "sign in to continue to your workspace.",
+        "/login",
+        "sign in",
+        "current-password",
+        csrf,
+        flash,
+        top_error,
+        email_err,
+        password_err,
+        email,
+        "new here? ",
+        "/register",
+        "create an account",
+        next,
+        true,
+    )
+}
+
+pub fn register_page(csrf: str, flash: Option<Flash>, email_err: Option<str>, password_err: Option<str>, email: str, next: str) -> html.Html {
+    auth_page(
+        "create account",
+        "sign up to start capturing todos.",
+        "/register",
+        "create account",
+        "new-password",
+        csrf,
+        flash,
+        .None,
+        email_err,
+        password_err,
+        email,
+        "already have an account? ",
+        "/login",
+        "log in",
+        next,
+        false,
+    )
+}

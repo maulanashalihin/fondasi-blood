@@ -1,0 +1,139 @@
+/// Todos page + HTMX list fragment (pagination, toggle/delete).
+namespace fondasi_blood
+
+/// The swap region content for enhanced updates: the same fragment
+/// renders inside #list on the full page and answers HTMX POSTs
+/// (hx-target="#list" hx-swap="innerHTML"), so the two never drift.
+/// The fragment root carries no wrapper of its own — #list in the
+/// page owns the container.
+pub fn todo_list_fragment(todos: Vec<Todo>, csrf: str, error: Option<str>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    match error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    if todos.len() == 0u64 {
+        b.raw_trusted("<div class='rounded-2xl border border-dashed border-border bg-card/60 px-4 py-10 text-center'><p class='mx-auto grid h-10 w-10 place-items-center rounded-full bg-muted text-lg text-muted-foreground' aria-hidden='true'>○</p><p class='mt-3 text-sm font-semibold text-foreground'>No tasks yet</p><p class='mt-1 text-sm text-muted-foreground'>add your first one above — it takes a second.</p></div>")
+    } else {
+        b.raw_trusted("<ul class='flex flex-col gap-2'>")
+        for todo: Todo in todos {
+            let done: bool = todo.done == 1i64
+            let mark_label: str = if done { "mark ${todo.title} as not done" } else { "mark ${todo.title} as done" }
+            let toggle_cls: str = if done {
+                "grid min-h-[44px] min-w-[44px] place-items-center rounded-lg border border-success/30 bg-success/10 text-success text-base leading-none transition-colors hover:bg-success/15 hover:text-success focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-95"
+            } else {
+                "grid min-h-[44px] min-w-[44px] place-items-center rounded-lg border border-border bg-card text-muted-foreground text-base leading-none transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-95"
+            }
+            let pressed: str = if done { "true" } else { "false" }
+            b.open("li", [("class", "group flex items-center gap-2 rounded-2xl border border-border bg-card p-2 pl-2.5 transition-colors hover:border-strong")])
+            if done {
+                b.open("s", [("class", "min-w-0 flex-1 truncate text-[15px] text-muted-foreground decoration-foreground/30")])
+                b.text(todo.title.clone())
+                b.close("s")
+            } else {
+                b.open("span", [("class", "min-w-0 flex-1 truncate text-[15px] text-foreground")])
+                b.text(todo.title.clone())
+                b.close("span")
+            }
+            b.open("form", [("method", "post"), ("action", "/todos/${todo.id}/toggle"), ("class", "shrink-0")])
+            hidden_csrf(mut b, csrf)
+            b.open("button", [
+                ("type", "submit"),
+                ("hx-post", "/todos/${todo.id}/toggle"),
+                ("hx-target", "#list"),
+                ("hx-swap", "innerHTML"),
+                ("class", toggle_cls),
+                ("title", mark_label.clone()),
+                ("aria-label", mark_label),
+                ("aria-pressed", pressed),
+            ])
+            if done {
+                b.raw_trusted(icon_svg("undo", "h-[18px] w-[18px]"))
+            } else {
+                b.text("✓")
+            }
+            b.close("button")
+            b.close("form")
+            b.open("form", [("method", "post"), ("action", "/todos/${todo.id}/delete"), ("class", "shrink-0")])
+            hidden_csrf(mut b, csrf)
+            // raw_trusted: Buffer.open drops hx-on:click (mid-name colon);
+            // the long-form hx-on="click: ..." does not bind in HTMX 2.0.4,
+            // so the shorthand is required. Title is attr-escaped first.
+            let esc_title: str = attr_escape(todo.title.clone())
+            b.raw_trusted("<button type=\"submit\" hx-post=\"/todos/${todo.id}/delete\" hx-swap=\"none\" hx-on:click=\"this.closest('li').remove()\" class=\"grid min-h-[44px] min-w-[44px] place-items-center rounded-lg border border-border bg-card text-lg leading-none text-muted-foreground transition-colors hover:border-destructive/30 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-95\" title=\"delete ${esc_title}\" aria-label=\"delete ${esc_title}\">")
+            b.text("×")
+            b.close("button")
+            b.close("form")
+            b.close("li")
+        }
+        b.raw_trusted("</ul>")
+    }
+    b.finish()
+}
+
+pub fn todos_page(user: User, csrf: str, flash: Option<Flash>, error: Option<str>, todos: Vec<Todo>, page: u64, total_pages: u64, open_count: u64) -> html.Html {
+    let frag: html.Html = todo_list_fragment(todos, csrf, .None)
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div class='flex flex-wrap items-end justify-between gap-2'><div>")
+    b.open("h1", [("class", "text-2xl font-bold tracking-tight text-foreground sm:text-3xl")])
+    b.text("todos")
+    b.close("h1")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("capture it, check it off.")
+    if open_count > 0u64 {
+        b.text(" ${open_count} open.")
+    }
+    b.close("p")
+    b.raw_trusted("</div></div>")
+    match error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    // raw_trusted: html.Buffer.open drops hx-on::* attribute names.
+    b.raw_trusted("<form method=\"post\" action=\"/todos\" hx-post=\"/todos\" hx-target=\"#list\" hx-swap=\"innerHTML\" hx-on::after-request=\"this.reset()\" class=\"mt-4 rounded-2xl border border-border bg-card p-2 transition focus-within:border-foreground/40 focus-within:ring-2 focus-within:ring-ring/40 sm:p-2.5\">")
+    hidden_csrf(mut b, csrf)
+    b.raw_trusted("<div class='flex gap-2'>")
+    b.open("label", [("class", "sr-only"), ("for", "todo-title")])
+    b.text("new task")
+    b.close("label")
+    b.void_element("input", [
+        ("id", "todo-title"),
+        ("class", "min-h-[44px] w-full min-w-0 flex-1 rounded-xl border-0 bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground"),
+        ("type", "text"),
+        ("name", "title"),
+        ("placeholder", "new task… press enter to add"),
+        ("required", ""),
+        ("maxlength", "200"),
+        ("autocomplete", "off"),
+    ])
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.raw_trusted("<span aria-hidden='true' class='text-base leading-none'>+</span>")
+    b.text("add")
+    b.close("button")
+    b.raw_trusted("</div>")
+    b.raw_trusted("<span class='htmx-indicator px-3 pb-1 text-xs font-medium text-muted-foreground' aria-live='polite'>adding…</span>")
+    b.raw_trusted("</form>")
+    b.raw_trusted("<div id='list' class='mt-3' aria-live='polite'>")
+    b.html(frag)
+    b.raw_trusted("</div>")
+    if total_pages > 1u64 {
+        b.raw_trusted("<nav class='mt-4 flex items-center justify-center gap-2' aria-label='pagination'>")
+        if page > 1u64 {
+            b.open("a", [("class", "inline-flex min-h-[44px] items-center rounded-full border border-border bg-background px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:bg-muted"), ("href", "/todos?page=${page - 1u64}")])
+            b.text("‹ prev")
+            b.close("a")
+        }
+        b.open("span", [("class", "rounded-lg border border-border bg-card px-3 py-2 text-sm text-muted-foreground tabular-nums")])
+        b.text("page ${page} / ${total_pages}")
+        b.close("span")
+        if page < total_pages {
+            b.open("a", [("class", "inline-flex min-h-[44px] items-center rounded-full border border-border bg-background px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:bg-muted"), ("href", "/todos?page=${page + 1u64}")])
+            b.text("next ›")
+            b.close("a")
+        }
+        b.raw_trusted("</nav>")
+    }
+    b.raw_trusted("</section>")
+    app_layout("todos", user, "todos", csrf, flash, b.finish())
+}

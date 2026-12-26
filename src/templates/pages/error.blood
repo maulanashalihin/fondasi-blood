@@ -1,0 +1,23 @@
+/// Error page (404/403/500 bodies inside the shell).
+namespace fondasi_blood
+
+pub fn error_page(code: str, detail: str, user: Option<User>, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<div class='mx-auto mt-8 w-full max-w-sm text-center sm:mt-14'>")
+    b.open("p", [("class", "mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-border bg-card text-xl font-bold text-muted-foreground tabular-nums"), ("aria-hidden", "true")])
+    b.text(code.clone())
+    b.close("p")
+    b.open("h1", [("class", "mt-4 text-xl font-bold tracking-tight text-balance text-foreground")])
+    b.text(detail)
+    b.close("h1")
+    b.open("p", [("class", "mt-1.5 text-sm leading-relaxed text-muted-foreground")])
+    b.text("something went wrong with that request. try again or head back home.")
+    b.close("p")
+    b.raw_trusted("<div class='mt-5'><a href='/' class='inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97]'>back home</a></div>")
+    b.raw_trusted("</div>")
+    let body: html.Html = b.finish()
+    match user {
+        .Some(u) => app_layout(code.clone(), u, "home", csrf, flash, body),
+        .None => layout(code, .None, csrf, flash, false, body),
+    }
+}

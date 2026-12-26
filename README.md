@@ -403,7 +403,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   └── form.blood        form parsing + partial-request detection
 ├── templates/
 │   ├── layout.blood      guest/auth/app shells + brand mark + icons
-│   └── pages.blood       home, auth pages, todos page/fragment, error (html.Buffer → html.Html)
+│   └── pages/            one file per page (home, auth, todos, settings, device, error) + shared form helpers
 └── test_support.blood shared test helpers (unit tests colocate in module files)
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
 web/static/favicon.svg  favicon artwork + README logo (embedded as FAVICON_SVG, Blood-red slab)
@@ -466,7 +466,7 @@ Same steps every time (example: posts):
    query shape is new), one function per query, owner-scoping in SQL.
    List reads are paginated (`LIMIT/OFFSET` + a `COUNT` for totals);
    never fetch-all to render a page.
-3. **Page**: fragment/page functions in `src/templates/pages.blood`
+3. **Page**: fragment/page functions in `src/templates/pages/<page>.blood`
    built on the shell for the audience (`layout` guest,
    `auth_layout`, `app_layout` in `src/templates/layout.blood`). User
    data only via `b.text`/`b.attr`; POST forms need the hidden

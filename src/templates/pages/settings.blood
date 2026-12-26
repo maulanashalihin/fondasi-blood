@@ -1,0 +1,213 @@
+/// Settings-area pages: profile, admin user list, API keys.
+namespace fondasi_blood
+
+/// Profile page (fondasi-rust profile.html): account summary card,
+/// display-name form, and password-change form. Password change
+/// signs out every other session (handler enforces; copy says so).
+pub fn profile_page(user: User, csrf: str, flash: Option<Flash>, name_value: str, name_err: Option<str>, current_err: Option<str>, password_err: Option<str>, confirm_err: Option<str>) -> html.Html {
+    let display: str = display_name(user.name.clone(), user.email.clone())
+    let initial: str = initial_of_text(display.clone())
+    let email_c: str = user.email.clone()
+    let verified: bool = user.email_verified_at > 0i64
+    let is_admin: bool = user.role == "admin"
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div class='flex flex-wrap items-start justify-between gap-3'><div class='min-w-0'>")
+    b.open("h1", [("class", "text-2xl font-bold tracking-tight text-foreground sm:text-3xl")])
+    b.text("profile")
+    b.close("h1")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("manage your name, password, and account info.")
+    b.close("p")
+    b.raw_trusted("</div></div>")
+    b.raw_trusted("<div class='mt-6 flex flex-col gap-4'>")
+    // Summary card
+    b.raw_trusted("<div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'><div class='flex flex-wrap items-center gap-4'>")
+    b.open("span", [("class", "grid h-12 w-12 shrink-0 place-items-center rounded-full bg-primary text-base font-bold text-primary-foreground"), ("aria-hidden", "true")])
+    b.text(initial.clone())
+    b.close("span")
+    b.raw_trusted("<div class='min-w-0 flex-1'>")
+    b.open("p", [("class", "truncate text-base font-semibold text-foreground")])
+    b.text(display.clone())
+    b.close("p")
+    b.open("p", [("class", "truncate text-sm text-muted-foreground")])
+    b.text(email_c.clone())
+    b.close("p")
+    b.raw_trusted("</div>")
+    if verified {
+        b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-success'><span class='h-1.5 w-1.5 rounded-full bg-success' aria-hidden='true'></span>verified</span>")
+    } else {
+        b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium whitespace-nowrap text-muted-foreground'><span class='h-1.5 w-1.5 rounded-full bg-border-strong' aria-hidden='true'></span>unverified</span>")
+    }
+    if is_admin {
+        b.raw_trusted("<span class='shrink-0 rounded-full bg-primary px-2.5 py-1 text-xs font-medium whitespace-nowrap text-primary-foreground'>admin</span>")
+    } else {
+        b.raw_trusted("<span class='shrink-0 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground'>user</span>")
+    }
+    b.raw_trusted("</div></div>")
+    // Display-name card
+    b.raw_trusted("<div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("display name")
+    b.close("h2")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("shown in the sidebar and menus. leave blank to fall back to your email.")
+    b.close("p")
+    b.open("form", [("method", "post"), ("action", "/profile"), ("novalidate", ""), ("class", "mt-4 flex flex-col gap-3")])
+    hidden_csrf(mut b, csrf)
+    text_field(mut b, "display name", "", "text", "name", name_value, "nickname", "optional", name_err)
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text("save profile")
+    b.close("button")
+    b.close("form")
+    b.raw_trusted("</div>")
+    // Password card
+    b.raw_trusted("<div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("password")
+    b.close("h2")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("change your password. your other sessions will be signed out.")
+    b.close("p")
+    b.open("form", [("method", "post"), ("action", "/profile/password"), ("novalidate", ""), ("class", "mt-4 flex flex-col gap-3")])
+    hidden_csrf(mut b, csrf)
+    b.raw_trusted("<input type='hidden' name='username' autocomplete='username' value='${attr_escape(email_c.clone())}'/>")
+    text_field(mut b, "current password", "", "password", "current_password", "", "current-password", "••••••••", current_err)
+    text_field(mut b, "new password ", "(min 8)", "password", "password", "", "new-password", "••••••••", password_err)
+    text_field(mut b, "confirm new password", "", "password", "password_confirm", "", "new-password", "••••••••", confirm_err)
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text("update password")
+    b.close("button")
+    b.close("form")
+    b.raw_trusted("</div></div></section>")
+    app_layout("profile", user, "profile", csrf, flash, b.finish())
+}
+
+/// Admin overview (fondasi-rust admin.html minus the mail-queue card:
+/// there is no jobs queue in Blood yet — mail is deferred with F).
+pub fn admin_page(users: Vec<User>, total: u64, user: User, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div><h1 class='text-2xl font-bold tracking-tight text-foreground sm:text-3xl'>admin</h1>")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("users and roles.")
+    b.close("p")
+    b.raw_trusted("</div>")
+    b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-4'><p class='text-xs font-medium tracking-wide text-muted-foreground uppercase'>total users</p><p class='mt-1 text-2xl font-bold tabular-nums tracking-tight text-foreground'>")
+    b.u64(total)
+    b.raw_trusted("</p></div>")
+    b.raw_trusted("<div class='mt-2 overflow-hidden rounded-2xl border border-border bg-card'>")
+    b.raw_trusted("<div class='border-b border-border bg-muted/60 px-4 py-3'><p class='text-xs leading-relaxed text-muted-foreground'>promote the first admin via SQL, then re-login:</p><code class='mt-1.5 block overflow-x-auto rounded-lg border border-border bg-card px-2.5 py-2 font-mono text-xs whitespace-nowrap text-foreground'>UPDATE users SET role='admin' WHERE email='you@example.com';</code></div>")
+    b.raw_trusted("<ul class='flex flex-col divide-y divide-border'>")
+    for row: User in users {
+        b.raw_trusted("<li class='flex items-center gap-3 px-4 py-2.5'>")
+        b.raw_trusted("<span class='grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground' aria-hidden='true'>")
+        b.raw_trusted(icon_svg("user", "h-4 w-4"))
+        b.raw_trusted("</span>")
+        b.open("span", [("class", "min-w-0 flex-1 truncate text-sm font-medium text-foreground")])
+        b.text(row.email.clone())
+        b.close("span")
+        if row.role == "admin" {
+            b.raw_trusted("<span class='shrink-0 rounded-full px-2.5 py-1 text-xs font-medium bg-primary text-primary-foreground'>admin</span>")
+        } else {
+            b.raw_trusted("<span class='shrink-0 rounded-full px-2.5 py-1 text-xs font-medium border border-border bg-card text-muted-foreground'>user</span>")
+        }
+        if row.email_verified_at > 0i64 {
+            b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-success'><span class='h-1.5 w-1.5 rounded-full bg-success' aria-hidden='true'></span>verified</span>")
+        } else {
+            b.raw_trusted("<span class='inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground'><span class='h-1.5 w-1.5 rounded-full bg-border-strong' aria-hidden='true'></span>unverified</span>")
+        }
+        b.raw_trusted("</li>")
+    }
+    b.raw_trusted("</ul></div></section>")
+    app_layout("admin", user, "admin", csrf, flash, b.finish())
+}
+
+/// API keys settings (fondasi-rust api_keys.html): one-time raw key
+/// reveal, create form, suffix-only list with revoke.
+pub fn api_keys_page(tokens: Vec<ApiToken>, new_key: Option<str>, error: Option<str>, user: User, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'>")
+    b.raw_trusted("<div class='flex flex-wrap items-start justify-between gap-3'><div class='min-w-0'>")
+    b.open("h1", [("class", "text-2xl font-bold tracking-tight text-foreground sm:text-3xl")])
+    b.text("api keys")
+    b.close("h1")
+    b.open("p", [("class", "mt-1 text-sm leading-relaxed text-muted-foreground")])
+    b.text("personal tokens for agents and scripts. a key is shown once, when it is created — afterwards only its suffix is listed. revoke any key to cut that device off immediately.")
+    b.close("p")
+    b.raw_trusted("</div></div>")
+    match error {
+        .Some(msg) => alert_error(mut b, msg),
+        .None => {}
+    }
+    match new_key {
+        .Some(key) => {
+            b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+            b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+            b.text("save your new key now")
+            b.close("h2")
+            b.raw_trusted("<p class='mt-1 text-sm leading-relaxed text-muted-foreground'>it will not be shown again. use it as <span class='font-mono text-foreground'>Authorization: Bearer …</span></p>")
+            b.open("code", [("class", "mt-3 block overflow-x-auto rounded-xl border border-border bg-muted px-3.5 py-3 font-mono text-sm break-all text-foreground")])
+            b.text(key)
+            b.close("code")
+            b.raw_trusted("</div>")
+        }
+        .None => {}
+    }
+    b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("create a key")
+    b.close("h2")
+    b.open("form", [("method", "post"), ("action", "/settings/api-keys"), ("novalidate", ""), ("class", "mt-4 flex flex-col gap-3 sm:flex-row sm:items-end")])
+    hidden_csrf(mut b, csrf)
+    b.open("label", [("class", "flex flex-1 flex-col gap-1.5 text-sm")])
+    b.open("span", [("class", "font-medium text-foreground")])
+    b.text("name")
+    b.close("span")
+    b.void_element("input", [("class", "min-h-[44px] w-full rounded-full border border-border bg-background px-4 text-base text-foreground outline-none transition placeholder:text-muted-foreground focus:border-foreground/40 focus:ring-2 focus:ring-ring/40"), ("name", "name"), ("type", "text"), ("maxlength", "80"), ("placeholder", "ci runner, laptop agent, …")])
+    b.close("label")
+    b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+    b.text("create key")
+    b.close("button")
+    b.close("form")
+    b.raw_trusted("</div>")
+    b.raw_trusted("<div class='mt-4 rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    b.open("h2", [("class", "text-base font-semibold tracking-tight text-foreground")])
+    b.text("your keys")
+    b.close("h2")
+    if tokens.len() == 0u64 {
+        b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>no keys yet. create one above, or approve a device login from your agent.</p>")
+    } else {
+        b.raw_trusted("<ul class='mt-3 flex flex-col divide-y divide-border'>")
+        for tok: ApiToken in tokens {
+            let created: str = fmt_date_ms(tok.created_at)
+            let last: str = token_last_used_text(tok.clone())
+            b.raw_trusted("<li class='flex items-center gap-3 py-3'><div class='min-w-0 flex-1'>")
+            b.open("p", [("class", "truncate text-sm font-medium text-foreground")])
+            b.text(tok.name.clone())
+            b.raw_trusted(" <span class='font-mono font-normal text-muted-foreground'>fondasi_••••")
+            b.text(tok.suffix.clone())
+            b.raw_trusted("</span></p>")
+            if last.len() == 0u64 {
+                b.open("p", [("class", "truncate text-xs text-muted-foreground")])
+                b.text("created ${created} · never used")
+                b.close("p")
+            } else {
+                b.open("p", [("class", "truncate text-xs text-muted-foreground")])
+                b.text("created ${created} · last used ${last}")
+                b.close("p")
+            }
+            b.raw_trusted("</div>")
+            b.open("form", [("method", "post"), ("action", "/settings/api-keys/${tok.id}/revoke"), ("class", "shrink-0")])
+            hidden_csrf(mut b, csrf)
+            b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] items-center justify-center rounded-full border border-border bg-background px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+            b.text("revoke")
+            b.close("button")
+            b.close("form")
+            b.raw_trusted("</li>")
+        }
+        b.raw_trusted("</ul>")
+    }
+    b.raw_trusted("</div></section>")
+    app_layout("api-keys", user, "api-keys", csrf, flash, b.finish())
+}

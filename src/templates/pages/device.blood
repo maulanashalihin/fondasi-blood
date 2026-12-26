@@ -1,0 +1,77 @@
+/// Device-flow page (pending / approved / denied / invalid states).
+namespace fondasi_blood
+
+/// Device approval page (fondasi-rust device.html): pending detail
+/// with approve/deny forms, or the decided/invalid terminal states.
+/// The raw key is never shown here — approval parks it for one poll.
+pub fn device_page(state: str, user_code: str, client_name: str, client_ip: str, user_agent: str, requested_ago: str, expires_in_min: i64, user: User, csrf: str, flash: Option<Flash>) -> html.Html {
+    let b: html.Buffer = html.Buffer.new()
+    b.raw_trusted("<section class='mt-2 sm:mt-4'><div class='mx-auto w-full max-w-xl'><div class='rounded-2xl border border-border bg-card p-5 text-card-foreground sm:p-6'>")
+    match state.clone() {
+        "pending" => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("approve this device?")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>an agent or cli asked to act on your account. approving mints a personal api token for it — you can revoke it any time under <a href='/settings/api-keys' class='font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground'>api keys</a>. the key itself is never shown on this page.</p>")
+            b.raw_trusted("<dl class='mt-4 flex flex-col gap-2 text-sm'>")
+            b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>client</dt><dd class='min-w-0 truncate font-medium text-foreground'>")
+            b.text(client_name.clone())
+            b.raw_trusted("</dd></div>")
+            if client_ip.len() > 0u64 {
+                b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>requested from</dt><dd class='min-w-0 truncate text-foreground'>")
+                b.text(client_ip.clone())
+                b.raw_trusted("</dd></div>")
+            }
+            if user_agent.len() > 0u64 {
+                b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>user agent</dt><dd class='min-w-0 truncate text-foreground'>")
+                b.text(user_agent.clone())
+                b.raw_trusted("</dd></div>")
+            }
+            if requested_ago.len() > 0u64 {
+                b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>requested</dt><dd class='text-foreground'>")
+                b.text(requested_ago.clone())
+                b.raw_trusted("</dd></div>")
+            }
+            b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>code</dt><dd class='font-mono font-semibold tracking-widest text-foreground'>")
+            b.text(user_code.clone())
+            b.raw_trusted("</dd></div>")
+            b.raw_trusted("<div class='flex items-baseline justify-between gap-3'><dt class='text-muted-foreground'>expires in</dt><dd class='text-foreground'>")
+            b.text("${expires_in_min} min")
+            b.raw_trusted("</dd></div></dl>")
+            b.open("form", [("method", "post"), ("action", "/device/approve"), ("class", "mt-5 flex flex-col gap-3 sm:flex-row")])
+            hidden_csrf(mut b, csrf)
+            b.void_element("input", [("type", "hidden"), ("name", "user_code"), ("value", user_code.clone())])
+            b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] flex-1 items-center justify-center rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition duration-150 ease-out hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+            b.text("approve this device")
+            b.close("button")
+            b.close("form")
+            b.open("form", [("method", "post"), ("action", "/device/deny"), ("class", "mt-3")])
+            hidden_csrf(mut b, csrf)
+            b.void_element("input", [("type", "hidden"), ("name", "user_code"), ("value", user_code.clone())])
+            b.open("button", [("type", "submit"), ("class", "inline-flex min-h-[44px] w-full items-center justify-center rounded-full border border-border bg-background px-5 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50")])
+            b.text("deny")
+            b.close("button")
+            b.close("form")
+        }
+        "approved" => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("approved")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>the agent can now collect its token and continue. you can revoke it any time under <a href='/settings/api-keys' class='font-medium text-foreground underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground'>api keys</a>.</p>")
+        }
+        "denied" => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("denied")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>this device login was denied. the agent will stop polling.</p>")
+        }
+        _ => {
+            b.open("h1", [("class", "text-xl font-bold tracking-tight text-foreground sm:text-2xl")])
+            b.text("code not valid")
+            b.close("h1")
+            b.raw_trusted("<p class='mt-2 text-sm leading-relaxed text-muted-foreground'>this code is unknown, already used, or expired. start the login again from your agent and it will print a fresh code.</p>")
+        }
+    }
+    b.raw_trusted("</div></div></section>")
+    app_layout("device", user, "device", csrf, flash, b.finish())
+}
