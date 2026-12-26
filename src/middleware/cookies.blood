@@ -34,3 +34,29 @@ pub fn with_cookie(move resp: http.Response, header_value: str) -> http.Response
         resp.with_added_header("Set-Cookie", header_value)
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "cookie helper edges (cookies parity)" {
+    let dev: Config = test_cfg("/tmp/fondasi_blood_test_cookies.db")
+    let plain: str = cookie_header(dev.clone(), "n", "v", 60u64)
+    assert plain.contains("n=v")
+    assert plain.contains("Max-Age=60")
+    assert !plain.contains("Secure")
+    let prod_cfg: Config = Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: "/tmp/fondasi_blood_test_cookies.db", base_url: "https://example.com", env: "prod", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+    let secured: str = cookie_header(prod_cfg.clone(), "n", "v", 60u64)
+    assert secured.contains("Secure")
+    let cleared: str = clear_cookie_header(dev.clone(), "n")
+    assert cleared.contains("n=;")
+    assert cleared.contains("Max-Age=0")
+    assert cookie_header(dev.clone(), "n", "a b", 60u64) == ""
+    let empty_val: str = cookie_header(dev.clone(), "n", "", 60u64)
+    assert empty_val.len() > 0u64
+
+    let resp: http.Response = http.Response.text(200u16, "x".clone())
+    let untouched: http.Response = with_cookie(resp, "")
+    assert header_or(untouched, "Set-Cookie") == ""
+    let resp2: http.Response = http.Response.text(200u16, "x".clone())
+    let set: http.Response = with_cookie(resp2, "a=b")
+    assert header_or(set, "Set-Cookie") == "a=b"
+}

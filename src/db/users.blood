@@ -183,3 +183,16 @@ test "db users lifecycle (db::users parity)" {
         }
     }
 }
+
+test "display name and initial (display_user_fallback_initial parity)" {
+    assert display_name("Ada", "a@b.c") == "Ada"
+    assert display_name("", "a@b.c") == "a@b.c"
+    assert initial_of_text("") == "?"
+    assert initial_of_text("!!!") == "?"
+    assert initial_of_text("Ada") == "A"
+    assert initial_of_text("ada") == "A"
+    assert initial_of_text("!!!xray") == "X"
+    assert initial_of_text("9lives") == "9"
+    assert initial_of_text("  ada") == "A"
+    assert initial_of_text("émile") == "É"
+}

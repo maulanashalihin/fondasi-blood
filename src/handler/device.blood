@@ -265,3 +265,76 @@ pub fn device_token_route(cfg: Config, wsink: std.sync.Sink<WriteJob>, mut req: 
         }
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "device code normalization and token names (device_flow parity)" {
+    assert normalize_user_code("abcd2345") == "ABCD-2345"
+    assert normalize_user_code("ABCD-2345") == "ABCD-2345"
+    assert normalize_user_code("  ab-cd 2345 x") == "ABCD-2345"
+    assert normalize_user_code("short") == "SHORT"
+    assert sanitize_token_name("  My Laptop  ") == "My Laptop"
+    assert sanitize_token_name("") == "Manual token"
+    assert sanitize_client_name("  ") == "Unnamed device"
+}
+
+test "device helper edges (device parity)" {
+    assert normalize_user_code("a1b2c3d4") == "A1B2-C3D4"
+    assert normalize_user_code("") == ""
+    assert normalize_user_code("--------") == ""
+    assert normalize_user_code("abcd2345extra") == "ABCD-2345"
+
+    let ctrls: str = "a"
+    ctrls.push_char(std.text.Char(1u32))
+    ctrls.push("b")
+    ctrls.push_char(std.text.Char(127u32))
+    ctrls.push("c")
+    assert sanitize_client_name(ctrls.clone()) == "abc"
+    assert sanitize_token_name(ctrls.clone()) == "abc"
+    let long_name: str = ""
+    let k: u64 = 0u64
+    while k < 100u64 {
+        long_name.push("x")
+        k = k + 1u64
+    }
+    let sn1: str = sanitize_client_name(long_name.clone())
+    assert sn1.len() == 80u64
+    let sn2: str = sanitize_token_name(long_name)
+    assert sn2.len() == 80u64
+
+    let now: i64 = 100000000i64
+    assert ago_text(now, now) == "just now"
+    assert ago_text(now - 30000i64, now) == "just now"
+    assert ago_text(now - 60000i64, now) == "1 min ago"
+    assert ago_text(now - 3599000i64, now) == "59 min ago"
+    assert ago_text(now - 3600000i64, now) == "1 h ago"
+    assert ago_text(now + 5000i64, now) == "just now"
+
+    assert state_for(device_row("pending", now + 600000i64, now), now) == "pending"
+    assert state_for(device_row("approved", now + 600000i64, now), now) == "approved"
+    assert state_for(device_row("denied", now + 600000i64, now), now) == "denied"
+    assert state_for(device_row("consumed", now + 600000i64, now), now) == "invalid"
+    assert state_for(device_row("pending", now - 1i64, now), now) == "invalid"
+    assert state_for(device_row("pending", now, now), now) == "pending"
+
+    assert token_suffix_of("ab") == "ab"
+    assert token_suffix_of("abcd") == "abcd"
+    assert token_suffix_of("fondasi_xyz123") == "z123"
+
+    provide { std.sys.Random.Live } {
+        match gen_user_code() {
+            .Some(code) => {
+                assert code.len() == 9u64
+                assert code[4..5].clone() == "-"
+            }
+            .None => assert false,
+        }
+        match new_raw_token() {
+            .Some(raw) => {
+                assert raw.len() == 56u64
+                assert raw.starts_with("fondasi_")
+            }
+            .None => assert false,
+        }
+    }
+}

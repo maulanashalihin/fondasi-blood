@@ -131,3 +131,59 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
         .None
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "config load defaults and validation (config parity)" {
+    provide { std.sys.Env.Fixed(test_env([])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(c) => {
+                assert c.port == 8082u16
+                assert c.bind_addr == http.LOOPBACK
+                assert c.db_path == "./data/app.db"
+                assert c.base_url == "http://localhost:8082"
+                assert c.env == "dev"
+                assert c.workers == 16u64
+                assert !c.bench_enabled && !c.trust_proxy && !c.enable_json_api
+                assert c.access_log == "on"
+                assert !c.is_prod()
+                assert c.started_at_ms > 0i64
+            }
+            .None => assert false,
+        }
+    }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "18080"), ("WORKERS", "4"), ("BIND_ADDR", "0.0.0.0"), ("APP_ENV", "prod"), ("BASE_URL", "https://example.com"), ("ENABLE_BENCH", "true"), ("TRUST_PROXY", "1"), ("ENABLE_JSON_API", "true"), ("ACCESS_LOG", "errors"), ("DB_PATH", "/tmp/fb-cfg.db")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(c) => {
+                assert c.port == 18080u16
+                assert c.bind_addr == 0u32
+                assert c.db_path == "/tmp/fb-cfg.db"
+                assert c.env == "prod" && c.is_prod()
+                assert c.workers == 4u64
+                assert c.bench_enabled && c.trust_proxy && c.enable_json_api
+                assert c.access_log == "errors"
+            }
+            .None => assert false,
+        }
+    }
+    // env_bool truthiness is exact: only "true"/"1" count.
+    provide { std.sys.Env.Fixed(test_env([("ENABLE_BENCH", "yes"), ("TRUST_PROXY", "0"), ("ENABLE_JSON_API", "TRUE")])), std.sys.Stdio.Null, std.sys.Clock.Live } {
+        match load_config() {
+            .Some(c) => assert !c.bench_enabled && !c.trust_proxy && !c.enable_json_api,
+            .None => assert false,
+        }
+    }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "abc")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "0")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "70000")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("PORT", "99999999999999999999999")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("APP_ENV", "staging")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "x")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "0")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "2048")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("WORKERS", "99999999999999999999999")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("BIND_ADDR", "192.168.1.1")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("ACCESS_LOG", "verbose")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("BASE_URL", "ftp://example.com")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+    provide { std.sys.Env.Fixed(test_env([("APP_ENV", "prod"), ("BASE_URL", "http://localhost:9000")])), std.sys.Stdio.Null, std.sys.Clock.Live } { assert load_config() is .None }
+}

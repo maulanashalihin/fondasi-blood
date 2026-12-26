@@ -230,3 +230,45 @@ pub fn real_ip(cfg: Config, req: http.Request) -> str {
         .None => "".clone(),
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "json field extraction (api body parsing parity)" {
+    let body: str = "{\"title\":\"hi \\\"there\\\"\",\"done\":true,\"n\":42}"
+    assert json_str_field(body.clone(), "title") == .Some("hi \"there\"".clone())
+    assert json_bool_field(body.clone(), "done") == .Some(true)
+    assert json_str_field(body.clone(), "missing") == .None
+    assert json_bool_field("{\"done\":\"1\"}".clone(), "done") == .Some(true)
+    assert json_bool_field("{\"done\":\"false\"}".clone(), "done") == .Some(false)
+    assert json_str_field("not json".clone(), "title") == .None
+    assert json_escape("a\"b\\c\nd") == "a\\\"b\\\\c\\nd"
+}
+
+test "json extraction edges (json parity)" {
+    let ctl: str = ""
+    ctl.push_char(std.text.Char(1u32))
+    ctl.push_char(std.text.Char(31u32))
+    ctl.push_char(std.text.Char(11u32))
+    ctl.push_char(std.text.Char(8u32))
+    ctl.push_char(std.text.Char(12u32))
+    assert json_escape(ctl) == "\\u0001\\u001f\\u000b\\b\\f"
+
+    assert json_str_field("{\"t\" : \" spaced \"}".clone(), "t") == .Some(" spaced ".clone())
+    assert json_str_field("{\"t\":\"a\\nb\\t\\r\\\\\\/\"}".clone(), "t") == .Some("a\nb\t\r\\/".clone())
+    assert json_str_field("{\"t\":\"\\u0041\\u00e9\"}".clone(), "t") == .Some("Aé".clone())
+    assert json_str_field("{\"t\":\"\\ud83d\\ude00\"}".clone(), "t") == .Some("😀".clone())
+    let lone: str = ""
+    lone.push_char(std.text.Char(65533u32))
+    lone.push("X")
+    assert json_str_field("{\"t\":\"\\ud83dX\"}".clone(), "t") == .Some(lone)
+    assert json_str_field("{\"t\":\"bad \\x escape\"}".clone(), "t") is .None
+    assert json_str_field("{\"t\":\"unterminated}".clone(), "t") is .None
+    assert json_str_field("{\"t\":42}".clone(), "t") is .None
+    assert json_str_field("{\"t\":true}".clone(), "t") is .None
+    assert json_bool_field("{\"d\":\"0\"}".clone(), "d") == .Some(false)
+    assert json_bool_field("{\"d\":\"true\"}".clone(), "d") == .Some(true)
+    assert json_bool_field("{\"d\":\"yes\"}".clone(), "d") is .None
+    assert json_bool_field("{\"d\":1}".clone(), "d") is .None
+    assert json_bool_field("{\"d\":false}".clone(), "d") == .Some(false)
+    assert json_bool_field("{\"x\":true}".clone(), "d") is .None
+}

@@ -69,3 +69,85 @@ pub fn str_from_buf(buf: Vec<u8>, len: u64) -> str {
     let n: u64 = if len < buf.len() { len } else { buf.len() }
     try { std.bytes.to_str(buf.view_of()[0..n])? } catch { _ => "" }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "date formatting and uptime (healthz_started_at_uptime parity)" {
+    assert fmt_date_ms(0i64) == ""
+    assert fmt_date_ms(1700000000000i64) == "2023-11-14"
+    // Monotonic-clock values (uptime ms, not epoch) never render as dates.
+    assert fmt_date_ms(86400000i64) == ""
+    assert fmt_date_ms(50435649i64) == ""
+    let mono_tok: ApiToken = ApiToken { id: 1i64, user_id: 1i64, name: "".clone(), suffix: "".clone(), created_at: 50435649i64, last_used_at: 50435649i64 }
+    assert token_last_used_text(mono_tok) == ""
+    assert fmt_uptime(5i64) == "5s"
+    assert fmt_uptime(65i64) == "1m5s"
+    assert fmt_uptime(3661i64) == "1h1m1s"
+    assert fmt_uptime(0i64) == "0s"
+}
+
+test "uptime and date boundaries (fmt_uptime_boundaries parity)" {
+    assert fmt_uptime(-5i64) == "0s"
+    assert fmt_uptime(59i64) == "59s"
+    assert fmt_uptime(60i64) == "1m0s"
+    assert fmt_uptime(3599i64) == "59m59s"
+    assert fmt_uptime(3600i64) == "1h0m0s"
+    assert fmt_uptime(86400i64) == "24h0m0s"
+    assert fmt_uptime(90061i64) == "25h1m1s"
+    assert fmt_date_ms(-86400000i64) == ""
+    assert fmt_date_ms(1709164800000i64) == "2024-02-29"
+    assert fmt_date_ms(951782400000i64) == "2000-02-29"
+    assert fmt_date_ms(4107542400000i64) == "2100-03-01"
+}
+
+test "util and token helpers (token_unique_and_matching parity)" {
+    assert ct_eq("abc", "abc")
+    assert !ct_eq("abc", "abd")
+    assert !ct_eq("abc", "abcd")
+    assert ct_eq("", "")
+    assert !ct_eq("", "a")
+    assert index_of_str("hello", "ll") == .Some(2u64)
+    assert index_of_str("hello", "z") is .None
+    assert index_of_str("hello", "") is .None
+    assert index_of_str("hi", "hello") is .None
+
+    let zb: Vec<u8> = zero_buf(4u64)
+    assert zb.len() == 4u64
+    assert zb[0u64] == 0u8 && zb[3u64] == 0u8
+    assert zero_buf(0u64).len() == 0u64
+    let zi: Vec<i64> = zero_i64_buf(3u64)
+    assert zi.len() == 3u64 && zi[2u64] == 0i64
+
+    let hello: Vec<u8> = Vec.new()
+    hello.push(104u8)
+    hello.push(101u8)
+    hello.push(108u8)
+    hello.push(108u8)
+    hello.push(111u8)
+    assert str_from_buf(hello.clone(), 3u64) == "hel"
+    assert str_from_buf(hello.clone(), 99u64) == "hello"
+    assert str_from_buf(hello, 0u64) == ""
+    let bad: Vec<u8> = Vec.new()
+    bad.push(255u8)
+    bad.push(254u8)
+    assert str_from_buf(bad, 2u64) == ""
+
+    provide { std.sys.Random.Live } {
+        let t1: Option<str> = gen_token()
+        let t2: Option<str> = gen_token()
+        match t1.clone() {
+            .Some(a) => {
+                assert a.len() == 64u64
+                match t2.clone() {
+                    .Some(b) => assert a != b,
+                    .None => assert false,
+                }
+            }
+            .None => assert false,
+        }
+    }
+    assert hash_token("same") == hash_token("same")
+    assert hash_token("a") != hash_token("b")
+    assert hash_token("").len() == 64u64
+    assert hash_token("").starts_with("e3b0c44298fc1c14")
+}

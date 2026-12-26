@@ -172,3 +172,131 @@ pub fn valid_password(password: str) -> bool {
 pub fn valid_title(title: str) -> bool {
     title_error(title).len() == 0u64
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "validate email format (fondasi-rust email_format parity)" {
+    for v: str in ["a@t.id", "e2e@t.id", "user+tag@example.com"] {
+        assert valid_email(v.clone())
+    }
+    for v: str in ["", "nope", "a@", "@t.id", "a@t", "a @t.id", "a@t .id"] {
+        assert !valid_email(v.clone())
+    }
+}
+
+test "validate register errors (register_flags_both_fields parity)" {
+    let (e1, p1) = register_errors("e2e@t.id", "password123")
+    assert e1.len() == 0u64 && p1.len() == 0u64
+    let (e2, p2) = register_errors("", "short")
+    assert e2 == "email required"
+    assert p2 == "password min 8"
+    let (e3, _) = register_errors("not-an-email", "password123")
+    assert e3 == "email invalid"
+    let (_, p4) = register_errors("e2e@t.id", "")
+    assert p4 == "password required"
+    let long_pw: str = ""
+    let k: u64 = 0u64
+    while k < 201u64 {
+        long_pw.push("x")
+        k = k + 1u64
+    }
+    let (_, p5) = register_errors("e2e@t.id", long_pw.clone())
+    assert p5 == "password too long (max 200)"
+    let (e6, _) = register_errors("ada@example.com", "password123")
+    assert e6.len() == 0u64
+}
+
+test "validate login format stays per-field (shape_errors_stay_per_field parity)" {
+    let (e1, p1) = login_format_errors("", "")
+    assert e1 == "email required" && p1 == "password required"
+    let (e2, p2) = login_format_errors("bad", "anything")
+    assert e2 == "email invalid" && p2.len() == 0u64
+}
+
+test "validate title and note errors (todos_ops/notes validation parity)" {
+    assert title_error("") == "title required"
+    let long_title: str = ""
+    let k: u64 = 0u64
+    while k < 201u64 {
+        long_title.push("y")
+        k = k + 1u64
+    }
+    assert title_error(long_title.clone()) == "title too long (max 200)"
+    assert title_error("buy milk".clone()) == ""
+    let (terr, berr) = note_errors("ok title".clone(), "".clone())
+    assert terr.len() == 0u64 && berr.len() == 0u64
+    let long_body: str = ""
+    let j: u64 = 0u64
+    while j < 5001u64 {
+        long_body.push("z")
+        j = j + 1u64
+    }
+    let (_, berr2) = note_errors("ok title".clone(), long_body.clone())
+    assert berr2 == "body too long (max 5000)"
+}
+
+test "validate edges (validate edge_branches + helpers parity)" {
+    assert char_len("héllo") == 5u64
+    assert char_len("a😀b") == 3u64
+    assert char_len("") == 0u64
+    assert trim_str("\t hi \n") == "hi"
+    assert trim_str("   ") == ""
+    assert trim_str(" a b ") == "a b"
+    assert !required("  ")
+    assert required(" x ")
+    assert truncate_chars("héllo", 2u64) == "hé"
+    assert truncate_chars("abc", 0u64) == ""
+    assert truncate_chars("abc", 99u64) == "abc"
+    assert truncate_chars("", 5u64) == ""
+
+    assert !valid_email("a@t.")
+    assert !valid_email("a@.id")
+    assert valid_email("a@@t.id")
+    assert valid_email(" a@t.id ")
+    let long_email: str = "a@"
+    let k: u64 = 0u64
+    while k < 250u64 {
+        long_email.push("b")
+        k = k + 1u64
+    }
+    long_email.push(".id")
+    assert !valid_email(long_email.clone())
+
+    let ctrl19: str = ""
+    let j: u64 = 0u64
+    while j < 19u64 {
+        ctrl19.push_char(std.text.Char(1u32))
+        j = j + 1u64
+    }
+    assert !looks_like_binary(ctrl19.clone())
+    let ctrl20: str = ctrl19.clone()
+    ctrl20.push_char(std.text.Char(1u32))
+    assert looks_like_binary(ctrl20.clone())
+    let esc20: str = ""
+    let e: u64 = 0u64
+    while e < 20u64 {
+        esc20.push_char(std.text.Char(27u32))
+        e = e + 1u64
+    }
+    assert !looks_like_binary(esc20)
+    let repl20: str = ""
+    let r: u64 = 0u64
+    while r < 20u64 {
+        repl20.push_char(std.text.Char(65533u32))
+        r = r + 1u64
+    }
+    assert looks_like_binary(repl20)
+    assert !looks_like_binary("plain text, nothing to see here")
+
+    assert title_error(ctrl20.clone()) == "title appears to be binary data, not text"
+    let (terr, berr) = note_errors("ok".clone(), ctrl20.clone())
+    assert terr.len() == 0u64
+    assert berr == "body appears to be binary data, not text"
+
+    let (le1, lp1) = login_format_errors("a@t.id", "x")
+    assert le1.len() == 0u64 && lp1.len() == 0u64
+    assert valid_password("password123")
+    assert !valid_password("short")
+    assert valid_title("x")
+    assert !valid_title("  ")
+}

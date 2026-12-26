@@ -99,3 +99,18 @@ pub fn with_flash(cfg: Config, move resp: http.Response, kind: str, msg: str) ->
 pub fn clear_flash(cfg: Config, move resp: http.Response) -> http.Response {
     with_cookie(move resp, clear_cookie_header(cfg, FLASH_COOKIE))
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "flash base64 roundtrip incl unicode (flash parity)" {
+    let msg: str = "héllo — wörld ✓ done"
+    let encoded: str = b64_encode("success|${msg}")
+    assert !encoded.contains(" ")
+    assert !encoded.contains("|")
+    match b64_decode(encoded.clone()) {
+        .Some(text) => assert text == "success|${msg}",
+        .None => assert false,
+    }
+    assert b64_decode("!!!not-base64!!!".clone()) is .None
+    assert b64_decode("aGVsbG8".clone()) == .Some("hello".clone())
+}

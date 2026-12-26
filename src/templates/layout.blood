@@ -420,3 +420,21 @@ pub fn auth_layout(head_title: str, csrf: str, flash: Option<Flash>, card_body: 
     b.raw_trusted("</body></html>")
     b.finish()
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "template helper edges (templates parity)" {
+    assert icon_svg("nope", "x") == ""
+    assert icon_svg("home", "h-5 w-5").contains("viewBox")
+    assert brand_mark_svg("cls").contains("#FF0000")
+    assert brand_mark_svg("cls").contains("class='cls'")
+    assert attr_escape("a\"b&<c") == "a&quot;b&amp;&lt;c"
+    assert attr_escape("plain") == "plain"
+    assert js_str("a'b") == "'a\\'b'"
+    assert js_str("say \"hi\"") == "'say &quot;hi&quot;'"
+    let with_bs: str = "a\\b"
+    assert js_str(with_bs) == "'a\\\\b'"
+    assert migration_checksum("CREATE TABLE x") == migration_checksum("CREATE TABLE x")
+    assert migration_checksum("a") != migration_checksum("b")
+    assert migration_checksum("a").len() == 64u64
+}
