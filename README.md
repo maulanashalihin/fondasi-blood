@@ -10,12 +10,13 @@
 [![SQLite](https://img.shields.io/badge/SQLite-3.50.4-003B57?logo=sqlite)](https://www.sqlite.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Production starter for small Blood web apps: auth + CRUD + SQLite in
-one static binary, one file. Blood sibling of
+Production starter for small Blood web apps: auth (password + Google)
++ CRUD + SQLite in one static binary, one file. Blood sibling of
 [fondasi-rust](https://github.com/maulanashalihin/fondasi-rust) —
 `http.Exchange + WorkerLane + FFI SQLite shim (vendored amalgamation,
-no system libs) + html.Buffer templates + argon2id`, enhanced partials
-without JavaScript dependencies.
+no system libs) + html.Buffer templates + argon2id`, HTMX partials +
+Alpine shell (CDN, SRI-pinned), Tailwind v4 over beUI tokens compiled
+to a fingerprinted embedded stylesheet.
 
 **Deploy with prompts your AI agent follows.**
 Finished binary built at home, hash-verified upload, swap keeping
@@ -50,7 +51,7 @@ parts up front, so the app is still cheap, secure, and easy to run
 in year two.
 
 - **One binary, one file.** No Node, no npm, no managed-database
-  bill. The app is a single 3.5MB binary; the database is a single
+  bill. The app is a single ~3.9MB binary; the database is a single
   SQLite file. A $6 VPS runs it comfortably, and backup is copying
   one file.
 - **Safe out of the box.** argon2id passwords, CSRF on every form in
@@ -205,16 +206,20 @@ sample (your own `index.html` works), paste it to your agent, and say:
 
 What the agent must preserve (remind it if needed):
 
-- The `<meta name="csrf-token">` and flash banner must survive the swap.
+- The `<meta name="csrf-token">` and the flash toast stack must survive the swap.
 - The nav must stay auth-aware (log in / get started when logged out;
   account links + logout when signed in) — never a static nav.
-- Styles live in `APP_CSS` in `src/assets.blood` and reference the beUI
-  semantic tokens (`var(--…)`) — no palette literals outside the token
-  definitions. Sample CSS goes there; behavior goes in `APP_JS`.
-- No inline event handlers: behavior lives in `APP_JS` with
-  `data-enhance` form hooks. (The one inline script in the shell is
-  the pre-paint theme boot snippet, covered by the CSP
-  `'unsafe-inline'` allowance in `middleware/headers.blood`.)
+- Styles are Tailwind v4 utilities over the beUI semantic tokens: edit
+  `web/assets/input.css`, then run `./scripts/dev.sh css` (regenerates
+  the committed `src/generated_css.blood`; CI drift-checks it). No
+  palette literals outside the token definitions. Behavior JS lives
+  in `APP_JS`/`THEME_JS` (`src/assets.blood`); the favicon artwork is
+  `public/favicon.svg`, embedded by `./scripts/dev.sh favicon`.
+- Forms use HTMX (`hx-post` into `#list`); Alpine drives the shell
+  (drawer, toasts, dropdowns). The pre-paint theme boot is an external
+  fingerprinted script — CSP allows the CDN scripts plus
+  `'unsafe-eval'` (for Alpine) and no inline handlers
+  (`middleware/headers.blood`).
 - React/Vue/Svelte samples **cannot** be pasted as-is — ask for the
   *look* to be rebuilt as Blood `html.Buffer` builders instead. Check the
   sample's license first (avoid paid kits).
@@ -243,26 +248,40 @@ Stay safe:
 
 Everything below works out of the box and is covered by tests:
 
-- Auth: register / login / logout. Passwords are argon2id in a
-  PHC-style string (`m=65536,t=3,p=1`); verification reads the cost
-  params back from the stored hash, so raising constants keeps old
-  hashes verifiable. Unknown-email logins verify against a dummy
-  hash so timing does not reveal account existence.
+- Auth: register / login / logout, plus Google OAuth when
+  `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set (button hidden
+  when unset). Passwords are argon2id in a PHC-style string
+  (`m=65536,t=3,p=1`); verification reads the cost params back from
+  the stored hash, so raising constants keeps old hashes verifiable.
+  Unknown-email logins verify against a dummy hash so timing does
+  not reveal account existence. Remember-me, safe-`next` redirects,
+  and duplicate-register anti-enumeration included.
 - Sessions: 256-bit random token cookie (`HttpOnly`, `SameSite=Lax`,
-  `Secure` in prod, 30-day `Max-Age`). Only the SHA-256 of the token
-  is stored (DB, `sessions` table); logout deletes the row, so it
-  takes effect immediately.
+  `Secure` in prod). Lifetimes: plain login 24h, remember-me 90 days,
+  register/Google auto-login 30 days (cookie `Max-Age` follows the
+  session row). Only the SHA-256 of the token is stored (DB,
+  `sessions` table); logout deletes the row, so it takes effect
+  immediately. Password change revokes every other session.
 - Example CRUD: per-user todos, server-rendered with plain forms that
-  work without JavaScript. With JS enabled, `data-enhance` forms
-  submit via fetch and swap only `#todo-list` (the server branches
-  on the `HX-Request` header; HTMX itself is loaded — CDN,
-  SRI-pinned, same build as fondasi-rust — so forms can migrate to
-  `hx-post` incrementally and speak this exact protocol). Lists are
-  paginated (`PER_PAGE=10`,
-  `?page=N`, newest first; enhanced mutations return page 1) so
-  response size stays bounded as data grows. Titles are escaped by
-  `html.Buffer`; ownership is scoped in SQL, so another user's todo
-  is a 404 by construction.
+  work without JavaScript. With JS enabled the same forms are native
+  HTMX (`hx-post` into `#list`, SRI-pinned CDN build, same as
+  fondasi-rust) and the server answers enhanced requests with the
+  swapped fragment (`HX-Request` branching). Lists are paginated
+  (`PER_PAGE=10`, `?page=N`, newest first; enhanced mutations return
+  page 1) so response size stays bounded as data grows. Titles are
+  escaped by `html.Buffer`; ownership is scoped in SQL, so another
+  user's todo is a 404 by construction.
+- Settings & admin: profile (display name + password change),
+  admin user overview (role/verified badges), and named API-key
+  management (raw key shown once, suffix-only list, revoke).
+- Machine API & device flow: Bearer-token JSON API for todos/notes
+  (same shapes and error texts as fondasi-rust), RFC 8628 device
+  login (`/device` approval page, one-poll token pickup), and an
+  SSE `/events` health stream. Machine routes are gated by tokens,
+  not cookies/CSRF.
+- Public files: hand-placed files under `public/` are served at
+  `/public/<path>` (1-day cache; version filenames to bust it) —
+  the one part of the app read from disk instead of embedded.
 - Health: `GET /health` is a static inline `ok` (liveness, answered
   by the reactor with no DB work); `GET /healthz` runs a real
   `SELECT 1` ping on a worker and returns `503 unhealthy` if SQLite
@@ -281,15 +300,17 @@ Everything below works out of the box and is covered by tests:
 - Migrations: embedded `Migration` constants applied forward-only at
   startup (each in its own transaction) with SHA-256 checksum
   tracking in `schema_migrations`.
-- Tested: `blood test` drives the real handlers + a real temp-file
-  SQLite database through `http.call` on the test App layer (shared
-  dispatch with production, real group-commit writer forked in-test):
-  password round-trip, legacy-cost hash verification,
-  home/health/healthz/static, register→CRUD→logout, wrong-password
-  login. Linux CI runs CSS-drift + `blood check` + `blood test` on
-  every push, plus a Codecov report: Blood has no coverage
-  instrumentation, so the badge shows reachability coverage (does the
-  suite exercise each function at all — see
+- Tested: 74 tests — colocated unit tests at the bottom of the
+  module they exercise (passwords, validation, JSON extraction,
+  page builders, Google profile/URL parsing), direct-DB tests, and
+  `http.call` end-to-end suites per handler area over a real
+  temp-file SQLite database through the test App layer (shared
+  dispatch with production, real group-commit writer forked
+  in-test). Linux CI runs CSS+favicon drift, `blood check`,
+  `blood test`, and a hard coverage gate (a new function no test
+  reaches fails the build) plus a Codecov report: Blood has no
+  coverage instrumentation, so the badge shows reachability
+  coverage (does the suite exercise each function at all — see
   `scripts/coverage_lcov.py`), not instrumented line execution.
 
 Not in v1 (deliberate scope): password reset/email, file uploads,
@@ -309,7 +330,7 @@ Same fondasi DX and auth flows as fondasi-rust, rebuilt on Blood:
 | Double-Submit-Cookie middleware (on, except `APP_ENV=dev`) | Same double-submit semantics (`fondasi_csrf` cookie vs field) |
 | session cookie | Same `fondasi_session` semantics (HttpOnly, SameSite=Lax, Secure iff prod) |
 | rusqlite_migration (embedded `.sql`) | Embedded `Migration` consts, SHA-256 checksum-tracked, forward-only |
-| Tailwind CLI + esbuild, hashed manifest | Embedded `APP_CSS`/`APP_JS` constants (beUI tokens) — no asset build step |
+| Tailwind CLI + esbuild, hashed manifest | Tailwind CLI via `dev.sh css` (beUI tokens), output embedded as a fingerprinted constant — no runtime asset folder |
 
 DB layer follows the same pattern as its siblings (typed functions
 over raw SQL, one file per domain) — no ORM, no codegen. Blood's
@@ -329,9 +350,9 @@ Same box (Apple M4), same protocol — full table under
 | DX | `make dev-bg/status/logs`, air reload, scaffolder | `just dev-bg/status/logs`, watch reload, scaffolder | `./scripts/dev.sh dev-bg/status/logs`, agent-driven loop, `fondasi new blood` scaffolder | Tie |
 | Operability | local build + hash-verified upload, 0.27s swap measured | local build + hash-verified upload, 0.27s swap + `server.prev` live-tested | local release build + hash-verified upload via prompt, `server.prev` rollback in prompt | Tie |
 | Frontend | templ + HTMX partials, hashed manifest | askama + HTMX partials, hashed manifest | html.Buffer + HTMX/Alpine shell (CDN, SRI-pinned), Tailwind v4 + beUI tokens (compiled, committed), content-fingerprinted embedded CSS/JS | Tradeoff |
-| Performance | writes ~49k/s integrated | leads login/logout | leads healthz/home/todos/static/bench rows | Blood on DB rows, Rust on auth pages |
-| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~22s fresh-clone build / ~19s rebuild, 3.5MB | Go builds, Blood ships smallest |
-| Maintainability | sqlc codegen; CI ~1 min | hand-written queries; CI ~9 min | hand-written shim queries; CI `check`+`test` in seconds | Tradeoff |
+| Performance | writes ~49k/s integrated | leads healthz/home/login/todos | leads logout/static/bench rows | Rust on HTML pages, Blood on static + DB-write rows |
+| Build & binary | ~8s cold, 18.6MB | ~80s cold release (fat LTO), 12.3MB | ~22s fresh-clone build / ~19s rebuild, ~3.9MB | Go builds, Blood ships smallest |
+| Maintainability | sqlc codegen; CI ~1 min | hand-written queries; CI ~9 min | hand-written shim queries; CI check+test+coverage gate in minutes | Tradeoff |
 
 Bottom line: operations are at parity — pick by language and
 iteration style, not by checklist. Blood's catch is upstream maturity
@@ -339,30 +360,35 @@ iteration style, not by checklist. Blood's catch is upstream maturity
 
 ## performance
 
-Measured December 25, 2026 on an Apple M4 (10 cores), localhost,
+Measured December 26, 2026 on an Apple M4 (10 cores), localhost,
 `wrk -t4 -c100 -d10s` per endpoint, release binaries, `APP_ENV=dev`,
-fresh DBs with 100 seeded rows, login-once cookie reuse, 2 alternating
-rounds — the [fondasi.dev benchmark protocol](https://fondasi.dev/benchmarks).
-Writes are count-verified by row delta. Full methodology and caveats:
+fresh DBs with 100 seeded rows on the internal disk, login-once
+cookie reuse, 2 alternating rounds — the [fondasi.dev benchmark
+protocol](https://fondasi.dev/benchmarks). Auth rate limits were
+raised for the run (operator-requested; shipped defaults are
+unchanged) and the machine was under noticeable load, so read these
+as same-day paired deltas, not absolutes. Writes are count-verified
+by row delta. Earlier same-protocol runs and the full write-up:
 [fondasi-blood benchmark](https://fondasi.dev/guides/en/fondasi-blood-benchmark).
 
 | endpoint | fondasi-blood | fondasi-rust (ntex) |
 |---|---|---|
-| `GET /healthz` (DB ping, identical response) | 150k rps | 102k rps |
-| `GET /` home | 133k rps | 95k rps |
-| `GET /login` | 146k rps | 158k rps |
-| `GET /todos` authed (10 rendered) | 89k rps | 66k rps |
-| `POST /logout` | 142k rps | 144k rps |
-| `GET /static/favicon.svg` (472B both) | 229k rps | 75k rps |
-| `GET /bench/notes` (identical response) | 140k rps | 95k rps |
-| `POST /bench/notes` (identical, count-verified) | ~110k/s | ~63k/s |
+| `GET /healthz` (DB ping, identical response) | 113k rps | 124k rps |
+| `GET /` home | 82k rps | 104k rps |
+| `GET /login` | 97k rps | 114k rps |
+| `GET /todos` authed (10 rendered) | 53k rps | 71k rps |
+| `POST /logout` | 105k rps | 98k rps |
+| `GET /static/favicon.svg` (472B both) | 229k rps | 81k rps |
+| `GET /bench/notes` (identical response) | 114k rps | 103k rps |
+| `POST /bench/notes` (identical, count-verified) | ~95k/s | ~80k/s |
 
-Read deltas, not absolutes — laptop numbers move run to run. The
-`/bench/notes` rows have identical request/response semantics on both
-stacks (measured via a temporary harness copy, reverted after);
-HTML rows measure each starter's own templates. There is deliberately
-no `/bench/notes` in this app. Cold boot to first traffic measured
-58ms here vs 63ms for fondasi-rust on the same box.
+Read deltas, not absolutes — laptop numbers move run to run (the
+December 25 run on this same protocol had both stacks faster on
+HTML rows). The `/bench/notes` rows use the shipped harness
+(`ENABLE_BENCH=true`; responses byte-identical where the protocol
+requires it) — there is still no bench endpoint in a normal deploy.
+Cold boot to first traffic measured 63ms here vs 68ms for
+fondasi-rust on the same box.
 
 > **Crypto warning.** Upstream Blood marks `std.crypto` early
 > pre-alpha and unaudited ("don't use them in production"). Password
@@ -373,8 +399,9 @@ no `/bench/notes` in this app. Cold boot to first traffic measured
 
 ## configuration
 
-Same names as fondasi-rust (`.env` files are interchangeable where
-both define them):
+Same names as fondasi-rust, with defaults adjusted where the stack
+differs (`PORT` is 8082 here vs 8081 there, so both starters run
+side by side):
 
 | var | default | notes |
 |---|---|---|
@@ -386,6 +413,11 @@ both define them):
 | `BASE_URL` | `http://localhost:8082` | must be http(s); localhost refused in prod |
 | `APP_ENV` | `dev` | `prod` enables CSRF + Secure cookies + HSTS |
 | `WORKERS` | `16` | Worker-pool size for DB routes (1–1024, clamped to host limit). More = deeper write batches, more read contention |
+| `ENABLE_BENCH` | `false` | registers the `/bench/notes` harness (benchmarks only; 404 otherwise) |
+| `ENABLE_JSON_API` | `false` | `?format=json` surface on the HTML list pages (Bearer API is always on) |
+| `TRUST_PROXY` | `false` | honor `CF-Connecting-IP` / `X-Forwarded-For` for client IPs (device-flow audit IPs) |
+| `ACCESS_LOG` | `on` | worker access log: `on` \| `errors` \| `off` |
+| `GOOGLE_AUTH_URL` / `GOOGLE_TOKEN_URL` / `GOOGLE_USERINFO_URL` | Google defaults | endpoint overrides — exist for tests only |
 
 ## development
 
@@ -399,19 +431,31 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ├── config.blood    env read once, validated, fail-fast
 ├── util.blood      now_ms, constant-time equality, substring search
 ├── validate.blood  form-shape checks (valid_email/password/title)
-├── assets.blood    APP_CSS / APP_JS / FAVICON_SVG embedded constants
+├── assets.blood    APP_JS/THEME_JS embedded constants + asset_path fingerprinting (APP_CSS/FAVICON_SVG in generated_*.blood)
 ├── handler/
 │   ├── router.blood  FondasiRoutes (Exchange) + FondasiWorker (WorkerHandler) + FondasiAppTest: the single route registry + thin dispatch + auth rate limit
 │   ├── home.blood    / + /health + /healthz (DB ping) + /static/*
 │   ├── auth.blood    /login, /register, /logout handlers
 │   ├── todos.blood   /todos* handlers (paginated page, create, toggle, delete)
+│   ├── google.blood  Google OAuth login/callback (routes 45-46)
+│   ├── public.blood  /public/* serving from cfg.public_dir (route 44)
+│   ├── profile.blood /profile + password change
+│   ├── admin.blood   /admin user overview
+│   ├── api_keys.blood /settings/api-keys
+│   ├── api.blood     Bearer JSON API (/api/v1/todos|notes)
+│   ├── device.blood  device flow (/device page + start/token API)
+│   ├── bench.blood   /bench/notes harness (ENABLE_BENCH only)
+│   ├── json.blood    JSON body parsing + response helpers
 │   └── *_tests.blood http.call e2e suites per area (auth/todos/api/device/router)
 ├── db/
 │   ├── ffi.blood         shareable Shim extern service (all SQLite C ops) + DbError
-│   ├── migrations.blood  MIGRATION_1..N constants + all_migrations() + init_db() (checksum-tracked)
+│   ├── migrations.blood  MIGRATION_1..8 constants + all_migrations() + init_db() (checksum-tracked)
 │   ├── users.blood       users reads via Shim (find by email)
 │   ├── sessions.blood    session reads via Shim (resolve by token hash)
 │   ├── todos.blood       todo reads via Shim (owner-scoped paginated list/find + counts)
+│   ├── notes.blood       notes reads via Shim (owner-scoped)
+│   ├── tokens.blood      API token reads (hash lookup, list, touch)
+│   ├── devices.blood     device-code reads via Shim
 │   └── writer.blood      group-commit writer actor + WriteJob + send helpers (all writes)
 ├── auth/
 │   ├── password.blood    argon2id hashing/verification (PHC string)
@@ -429,10 +473,10 @@ src/                all Blood sources, one namespace (fondasi_blood);
 ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
 public/               hand-placed files served at /public/<name> (1-day cache; version filenames to bust; favicon.svg also embeds as FAVICON_SVG + README logo)
 justfile            thin wrapper over scripts/dev.sh
-scripts/dev.sh      dev lifecycle (dev-bg/status/logs/stop/reset/…)
+scripts/dev.sh      dev lifecycle (dev/dev-bg/status/logs/stop/reset/guard/smoke/check/test/coverage/build/css/favicon)
 prompts/            deploy-systemd.md, update-systemd.md
 tools/zigwrap/      clang→zig-cc shim for local Linux cross-compile (see prompts/)
-.github/workflows/  ci.yml (blood check + blood test)
+.github/workflows/  ci.yml (CSS+favicon drift, check, test, coverage gate + Codecov)
 ```
 
 Blood has no `include_str!` and no template files, so migrations are
@@ -443,7 +487,7 @@ Blood-native shape of the fondasi pattern, not a compromise.
 
 | Command | What it does |
 |---|---|
-| `./scripts/dev.sh dev` | check + build + serve in foreground |
+| `./scripts/dev.sh dev` | foreground watch-reload (rebuilds + restarts on change; Ctrl+C stops) |
 | `./scripts/dev.sh dev-bg` | build + detached server, waits for `/health` |
 | `./scripts/dev.sh status` | pid, URL, health, last log lines |
 | `./scripts/dev.sh logs` | last 50 log lines (`--follow` to tail) |
@@ -452,6 +496,12 @@ Blood-native shape of the fondasi pattern, not a compromise.
 | `./scripts/dev.sh reset` | stop, delete dev DB, restart (migrations re-run) |
 | `./scripts/dev.sh check` / `test` | `blood check` / `blood test` |
 | `./scripts/dev.sh build` | release binary → `.fondasi-blood/app` |
+| `./scripts/dev.sh css` | regenerate `src/generated_css.blood` from `web/assets/input.css` (needs bun) |
+| `./scripts/dev.sh favicon` | re-embed `public/favicon.svg` into `src/generated_favicon.blood` |
+| `./scripts/dev.sh coverage` | reachability coverage report + gate (`lcov.info`) |
+| `./scripts/dev.sh guard` | exit 1 if a managed server runs or the port is taken |
+| `./scripts/dev.sh smoke` | anon → register → signed-in → bounce → todos (exit-code verdict) |
+| `./scripts/dev.sh url` | print the dev URL |
 
 Prefer raw `blood`? `blood check && blood test`, then
 `blood build --release --opt 3 --lto full fondasi_blood.main -o fondasi-blood`,
@@ -466,14 +516,18 @@ load `.env` (`set -a; . ./.env; set +a`), run `./fondasi-blood`.
 
 ```sh
 ./scripts/dev.sh check   # blood check
-./scripts/dev.sh test    # blood test — http.call E2E over temp-file DBs
+./scripts/dev.sh test    # blood test — 74 tests
 ```
 
-CI (`.github/workflows/ci.yml`, Linux only) runs the same two plus a
-CSS-drift check and uploads reachability coverage to Codecov
-(`./scripts/dev.sh coverage` prints the same report locally). The
-coverage step is also a gate: a new function that no test reaches
-fails CI, so features do not ship green without tests.
+The suite mixes colocated unit tests (bottom of the module they
+exercise, including every page builder), direct-DB tests, and
+`http.call` end-to-end suites per handler area over temp-file
+databases. CI (`.github/workflows/ci.yml`, Linux only) runs the
+same two plus CSS+favicon drift checks, a hard coverage gate (a
+new function no test reaches fails the build), and uploads
+reachability coverage to Codecov (`./scripts/dev.sh coverage`
+prints the same report locally) — features do not ship green
+without tests.
 
 ### adding a feature
 
@@ -490,7 +544,9 @@ Same steps every time (example: posts):
 3. **Page**: fragment/page functions in `src/templates/pages/<page>.blood`
    built on the shell for the audience (`layout` guest,
    `auth_layout`, `app_layout` in `src/templates/layout.blood`). User
-   data only via `b.text`/`b.attr`; POST forms need the hidden
+   data only via `b.text` and `Buffer.open` attrs (escaped by
+   construction); `raw_trusted` interpolations of user data go
+   through `attr_escape` first. POST forms need the hidden
    `csrf_token` field (see `hidden_csrf`). Shape checks for fields
    being added go in `src/validate.blood`.
 4. **Route**: add the handler in `src/handler/<domain>.blood`, a fresh
@@ -503,7 +559,7 @@ Same steps every time (example: posts):
 5. **Tests**: unit test at the bottom of the module it exercises;
    e2e in `src/handler/<area>_tests.blood` following the register →
    act → assert pattern (helpers in `src/test_support.blood`).
-6. **Verify**: `./scripts/dev.sh check && ./scripts/dev.sh test`,
+6. **Verify**: `./scripts/dev.sh check && ./scripts/dev.sh test && ./scripts/dev.sh coverage`,
    then click through it (restart the bg server to pick up changes —
    `dev-bg` rebuilds on every start).
 
@@ -530,7 +586,10 @@ edited on the server — no toolchain, no git clone, no surprises.
    binary is restored in seconds. The database was backed up first
    (`sqlite3 .backup`), so data can come back too.
 
-That whole flow lives in `prompts/` — one file per job:
+The one folder synced beside the binary is `public/` (hand-placed
+files for `/public/*`); the prompts create it on the server.
+Everything else ships inside the binary. That whole flow lives in
+`prompts/` — one file per job:
 
 | target | first deploy | routine update |
 |---|---|---|
@@ -549,6 +608,9 @@ anything is red — no manual SSH or `systemctl` from you, ever.
 - [ ] `APP_ENV=prod` and `BASE_URL` is your real `https://` domain
       (the app refuses to boot otherwise).
 - [ ] HTTPS in front (Caddy/Cloudflare): prod cookies are `Secure`.
+- [ ] If Google login is used: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`
+      set and `<BASE_URL>/auth/google/callback` registered in Google
+      Cloud Console.
 - [ ] Read the crypto warning above. `std.crypto` is unaudited
       upstream — decide consciously whether your launch can accept
       that, or swap `src/auth/password.blood`'s two crypto functions.
@@ -559,13 +621,15 @@ anything is red — no manual SSH or `systemctl` from you, ever.
 
 ## Not yet (deliberate v1 scope)
 
-No password reset/email, file uploads, Docker, or PostgreSQL variant.
-Each is a swap point behind the
-existing shapes (mail would slot in as a `src/middleware/`-style
-module; a PG template would reuse the worker-offload route plan).
-The boring core — config, migrations, sessions, headers, tests,
-dev/deploy lifecycle — is the part that should not be reinvented per
-project.
+No password reset/email verification or mail drivers/jobs, notes
+HTML pages or full-text search (notes exist at the DB + JSON API
+level), per-IP rate limiting (the auth limiter is one global
+per-process bucket), multipart API bodies, file uploads, Docker, or
+a PostgreSQL variant. Each is a swap point behind the existing
+shapes (mail would slot in as a `src/middleware/`-style module; a PG
+template would reuse the worker-offload route plan). The boring
+core — config, migrations, sessions, headers, tests, dev/deploy
+lifecycle — is the part that should not be reinvented per project.
 
 ## License
 
