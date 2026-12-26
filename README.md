@@ -83,28 +83,47 @@ fondasi new blood my-app
 # or run it yourself: cd my-app && ./scripts/dev.sh dev   # → http://localhost:8082
 ```
 
-Windows: Blood on Windows is experimental upstream — follow the
-[Windows guide](https://blood-lang.org), then run `fondasi setup --blood`
-and `fondasi new blood my-app` as above.
+Windows (PowerShell; Blood itself is experimental upstream):
 
-One command installs the `fondasi` helper plus Blood v0.0.23+ via the
-official installer (`~/.blood/bin`). Refresh later with
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://fondasi.dev/install.ps1 | iex"
+```
+
+then install Blood per the [upstream setup instructions](https://blood-lang.org)
+and verify with `fondasi setup --blood` — on Windows it checks for an
+existing install instead of installing one itself. Create the app with
+`fondasi new blood my-app` as above, then run the dev server from
+**Git Bash** (the `dev.sh` lifecycle manager is a bash script):
+`cd my-app; ./scripts/dev.sh dev`. No Git Bash? Use WSL2 instead —
+`wsl --install -d Ubuntu`, then run the macOS & Linux one-liner inside
+Ubuntu, where the Linux toolchain installs natively and localhost
+ports forward.
+
+One command installs the `fondasi` helper plus the pinned Blood
+v0.0.23 toolchain via the official installer (`~/.blood/bin`; Windows:
+verifies an existing install). Refresh later with
 `fondasi setup --blood`; verify anytime with `fondasi doctor`.
 
 <details>
 <summary>What the installer does (and if something fails)</summary>
 
 - Installs only what's missing: Blood (official installer, into
-  `~/.blood`), nothing else — there is no scaffolder binary to compile;
+  `~/.blood`; on Windows it installs nothing — see above), nothing
+  else — there is no scaffolder binary to compile;
   `fondasi new blood` clones this starter and strips `.git`.
-- Needs `curl` + `git` already present. Blood itself needs Clang 16+
-  on Linux / Xcode Command Line Tools on macOS.
+- Needs `curl` + `git` already present (on Windows, Git for Windows
+  provides both via Git Bash). Blood itself needs Clang 16+ on
+  Linux / Xcode Command Line Tools on macOS; on Windows follow the
+  upstream setup instructions — support there is experimental.
 - `command not found` after install? Open a new terminal so
   `~/.local/bin` and `~/.blood/bin` land on your `PATH`, or export
   `PATH="$HOME/.blood/bin:$PATH"` manually.
-- Already have an older Blood? `fondasi setup --blood` updates it
-  (`blood update`, falling back to the official installer). An existing
-  `~/.blood/toolchains/v0.0.23` also satisfies the check.
+- Already have Blood? Any v0.0.23+ in `PATH` passes setup; an older
+  (or missing) one gets the pinned v0.0.23 installed alongside it via
+  the official installer (toolchains are additive — nothing is
+  overwritten). An existing `~/.blood/toolchains/v0.0.23` also
+  satisfies the check. On Windows setup only verifies — it never
+  installs Blood itself.
 </details>
 
 **Option B — GitHub template:** click **Use this template**, clone your
