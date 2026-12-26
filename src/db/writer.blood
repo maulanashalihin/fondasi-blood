@@ -949,3 +949,101 @@ pub fn purge_devices_via(wsink: std.sync.Sink<WriteJob>, now: i64) -> bool {
         },
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "writer failure survival and missing rows (db writer parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_writer.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let now: i64 = now_ms()
+
+            // FK failures reply false/None instead of killing the actor.
+            assert !create_session_via(wsink, "hash-ghost", 9999i64, now, now + 1000i64)
+            assert create_todo_via(wsink, "ghost", 9999i64, now) is .None
+            assert create_note_via(wsink, "g", "b", 9999i64, now) is .None
+            assert create_api_token_via(wsink, 9999i64, "x", "hash-ghost-tok", "abcd", now) is .None
+
+            // The batch survives: good jobs still land afterwards.
+            let user: Option<User> = create_user_via(wsink, "writer@t.id", "hash", "", now)
+            let uid: i64 = match user {
+                .Some(u) => u.id,
+                .None => 0i64,
+            }
+            assert uid > 0i64
+
+            assert !update_user_password_via(wsink, 9999i64, "newhash")
+            assert update_user_password_via(wsink, uid, "newhash")
+            let found_user: Option<User> = try { find_user_by_email(db_path, "writer@t.id")? } catch { _ => .None }
+            match found_user {
+                .Some(u) => assert u.pass_hash == "newhash",
+                .None => assert false,
+            }
+
+            let todo: Option<Todo> = create_todo_via(wsink, "writer task", uid, now)
+            let tid: i64 = match todo {
+                .Some(t) => t.id,
+                .None => 0i64,
+            }
+            assert set_todo_done_via(wsink, tid, uid, 1i64)
+            let found_todo: Option<Todo> = try { find_todo(db_path, tid, uid)? } catch { _ => .None }
+            match found_todo {
+                .Some(t) => assert t.done == 1i64,
+                .None => assert false,
+            }
+            assert !set_todo_done_via(wsink, 9999i64, uid, 1i64)
+            assert !delete_todo_via(wsink, 9999i64, uid)
+            assert !delete_todo_via(wsink, tid, uid + 777i64)
+
+            let note: Option<Note> = create_note_via(wsink, "writer note", "body", uid, now)
+            let nid: i64 = match note {
+                .Some(n) => n.id,
+                .None => 0i64,
+            }
+            assert !update_note_via(wsink, nid, uid + 777i64, "t", "b")
+            assert !update_note_via(wsink, 9999i64, uid, "t", "b")
+            assert !delete_note_via(wsink, nid, uid + 777i64)
+
+            let tok_id: Option<i64> = create_api_token_via(wsink, uid, "writer tok", "hash-writer-tok", "wxyz", now)
+            assert tok_id is .Some(_)
+            // Touch is exec-ok even for 0 rows (Rust touch() -> Ok(())).
+            assert touch_api_token_via(wsink, 9999i64, now)
+            let real_tok: i64 = match tok_id {
+                .Some(id) => id,
+                .None => 0i64,
+            }
+            assert touch_api_token_via(wsink, real_tok, now)
+
+            // Mark-polled and delete-device are exec-ok for 0 rows too.
+            assert mark_device_polled_via(wsink, 9999i64, now)
+            assert delete_device_via(wsink, 9999i64)
+            assert consume_device_key_via(wsink, 9999i64) is .None
+            assert !deny_device_via(wsink, 9999i64)
+            assert !approve_device_mint_via(wsink, 9999i64, uid, "n", "th", "suff", "key", now, now)
+
+            // Session create/delete round-trip + duplicate rejection.
+            assert create_session_via(wsink, "hash-del", uid, now, now + 3600000i64)
+            assert !create_session_via(wsink, "hash-del", uid, now, now + 3600000i64)
+            let sess_user: Option<User> = try { find_user_by_session(db_path, "hash-del")? } catch { _ => .None }
+            assert sess_user is .Some(_)
+            assert delete_session_via(wsink, "hash-del")
+            let sess_gone: Option<User> = try { find_user_by_session(db_path, "hash-del")? } catch { _ => .None }
+            assert sess_gone is .None
+            assert delete_session_via(wsink, "hash-del")
+
+            // Still alive after every failure above.
+            let later: Option<User> = create_user_via(wsink, "later@t.id", "hash", "", now)
+            assert later is .Some(_)
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

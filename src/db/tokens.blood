@@ -107,3 +107,62 @@ pub fn fmt_date_ms(ms: i64) -> str {
 pub fn token_last_used_text(tok: ApiToken) -> str {
     fmt_date_ms(tok.last_used_at)
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "db tokens lifecycle (db::tokens parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_tokens.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u1: Option<User> = create_user_via(wsink, "tok@t.id", "h", "", now_ms())
+            assert u1 is .Some(_)
+            let u2: Option<User> = create_user_via(wsink, "tok2@t.id", "h", "", now_ms())
+            assert u2 is .Some(_)
+
+            let tid: Option<i64> = create_api_token_via(wsink, 1i64, "OpenCode laptop", "hash1", "wxyz", 1700000000000i64)
+            assert tid is .Some(_)
+
+            let found: Option<ApiToken> = try { find_token_by_hash(db_path, "hash1")? } catch { _ => .None }
+            match found.clone() {
+                .Some(t) => {
+                    assert t.user_id == 1i64 && t.name == "OpenCode laptop" && t.suffix == "wxyz"
+                    assert t.last_used_at == 0i64
+                    assert token_last_used_text(t.clone()) == ""
+                }
+                .None => assert false,
+            }
+            let tok_id: i64 = match found {
+                .Some(t) => t.id,
+                .None => 0i64,
+            }
+            assert touch_api_token_via(wsink, tok_id, 1700000000000i64)
+            let touched: Option<ApiToken> = try { find_token_by_hash(db_path, "hash1")? } catch { _ => .None }
+            match touched {
+                .Some(t) => assert token_last_used_text(t.clone()) == "2023-11-14",
+                .None => assert false,
+            }
+
+            let mine: Vec<ApiToken> = try { list_tokens(db_path, 1i64)? } catch { _ => Vec.new() }
+            assert mine.len() == 1u64
+
+            // Not revokable by another user; missing rows report false.
+            assert !revoke_api_token_via(wsink, tok_id, 2i64, now_ms())
+            assert revoke_api_token_via(wsink, tok_id, 1i64, now_ms())
+            assert !revoke_api_token_via(wsink, tok_id, 1i64, now_ms())
+            let gone: Option<ApiToken> = try { find_token_by_hash(db_path, "hash1")? } catch { _ => .None }
+            assert gone is .None
+            let empty: Vec<ApiToken> = try { list_tokens(db_path, 1i64)? } catch { _ => Vec.new() }
+            assert empty.len() == 0u64
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

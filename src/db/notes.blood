@@ -85,3 +85,53 @@ pub fn count_notes(path: str, user_id: i64) -> u64 needs { Shim } fails { DbErro
     }
     out[0u64].to_u64()
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "db notes crud (db::notes parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_notes.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let owner: Option<User> = create_user_via(wsink, "owner@t.id", "h", "", now_ms())
+            assert owner is .Some(_)
+            let made: Option<Note> = create_note_via(wsink, "title one", "body one", 1i64, now_ms())
+            assert made is .Some(_)
+            let nid: i64 = match made.clone() {
+                .Some(n) => n.id,
+                .None => 0i64,
+            }
+            let made2: Option<Note> = create_note_via(wsink, "title two", "", 1i64, now_ms())
+            assert made2 is .Some(_)
+
+            let total: u64 = try { count_notes(db_path, 1i64)? } catch { _ => 0u64 }
+            assert total == 2u64
+
+            let page: Vec<Note> = try { list_notes_page(db_path, 1i64, 10i64, 0i64)? } catch { _ => Vec.new() }
+            assert page.len() == 2u64
+            assert page[0u64].title == "title two"
+
+            assert update_note_via(wsink, nid, 1i64, "title one!", "body edited")
+            let found: Option<Note> = try { find_note(db_path, nid, 1i64)? } catch { _ => .None }
+            match found {
+                .Some(n) => assert n.title == "title one!" && n.body == "body edited",
+                .None => assert false,
+            }
+            let alien: Option<Note> = try { find_note(db_path, nid, 2i64)? } catch { _ => .None }
+            assert alien is .None
+
+            assert delete_note_via(wsink, nid, 1i64)
+            let gone: Option<Note> = try { find_note(db_path, nid, 1i64)? } catch { _ => .None }
+            assert gone is .None
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

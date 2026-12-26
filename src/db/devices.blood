@@ -65,3 +65,76 @@ pub fn find_device_by_user_code(path: str, code: str) -> Option<DeviceCode> need
     }
     .Some(device_from_bufs(out, codebuf, namebuf, ipbuf, uabuf, statusbuf))
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "db device transitions (db::device parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_devices.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u: Option<User> = create_user_via(wsink, "devdb@t.id", "h", "", now_ms())
+            assert u is .Some(_)
+            let now: i64 = now_ms()
+            assert create_device_code_via(wsink, "dhash1", "ABCD-2345", "client", "1.2.3.4", "ua", now + 600000i64, now)
+            assert !create_device_code_via(wsink, "dhash1", "WXYZ-2345", "client", "", "", now + 600000i64, now)
+
+            let by_hash: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash1")? } catch { _ => .None }
+            let did: i64 = match by_hash.clone() {
+                .Some(d) => {
+                    assert d.user_code == "ABCD-2345" && d.status == "pending" && d.user_id == -1i64
+                    d.id
+                }
+                .None => 0i64,
+            }
+            assert did > 0i64
+            let by_code: Option<DeviceCode> = try { find_device_by_user_code(db_path, "ABCD-2345")? } catch { _ => .None }
+            assert by_code is .Some(_)
+
+            // Compound approve mints the token and parks the key.
+            assert approve_device_mint_via(wsink, did, 1i64, "client", "tokhash", "wxyz", "fondasi_rawkey123", now, now)
+            assert !approve_device_mint_via(wsink, did, 1i64, "client", "tokhash2", "wxyz", "fondasi_rawkey123", now, now)
+            let approved: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash1")? } catch { _ => .None }
+            match approved {
+                .Some(d) => assert d.status == "approved" && d.user_id == 1i64,
+                .None => assert false,
+            }
+            let tok: Option<ApiToken> = try { find_token_by_hash(db_path, "tokhash")? } catch { _ => .None }
+            assert tok is .Some(_)
+
+            // Consume hands the parked key to exactly one poll.
+            let key1: Option<str> = consume_device_key_via(wsink, did)
+            assert key1 == .Some("fondasi_rawkey123".clone())
+            let key2: Option<str> = consume_device_key_via(wsink, did)
+            assert key2 is .None
+            let consumed: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash1")? } catch { _ => .None }
+            match consumed {
+                .Some(d) => assert d.status == "consumed",
+                .None => assert false,
+            }
+
+            // Deny path + purge of expired rows.
+            assert create_device_code_via(wsink, "dhash2", "EFGH-2345", "client2", "", "", now + 600000i64, now)
+            let by_hash2: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash2")? } catch { _ => .None }
+            let did2: i64 = match by_hash2 {
+                .Some(d) => d.id,
+                .None => 0i64,
+            }
+            assert deny_device_via(wsink, did2)
+            assert !deny_device_via(wsink, did2)
+            let _ = Shim.exec(db_path, "UPDATE device_codes SET expires_at = 1 WHERE id = ${did2}")
+            assert purge_devices_via(wsink, now)
+            let purged: Option<DeviceCode> = try { find_device_by_hash(db_path, "dhash2")? } catch { _ => .None }
+            assert purged is .None
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

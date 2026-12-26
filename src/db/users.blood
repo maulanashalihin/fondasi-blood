@@ -128,3 +128,58 @@ pub fn list_recent_users(path: str, limit: i64) -> Vec<User> needs { Shim } fail
         return users
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "db users lifecycle (db::users parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_users.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u1: Option<User> = create_user_via(wsink, "one@t.id", "hash1", "One", now_ms())
+            assert u1 is .Some(_)
+            let u2: Option<User> = create_user_via(wsink, "two@t.id", "hash2", "", now_ms())
+            assert u2 is .Some(_)
+            // Writer replies only after COMMIT: reads see the rows at once.
+            let found: Option<User> = try { find_user_by_email(db_path, "one@t.id")? } catch { _ => .None }
+            match found {
+                .Some(u) => {
+                    assert u.name == "One"
+                    assert u.role == "user"
+                    assert u.email_verified_at == 0i64
+                    assert display_name(u.name.clone(), u.email.clone()) == "One"
+                }
+                .None => assert false,
+            }
+            let total: u64 = try { count_all_users(db_path)? } catch { _ => 0u64 }
+            assert total == 2u64
+
+            let recent: Vec<User> = try { list_recent_users(db_path, 100i64)? } catch { _ => Vec.new() }
+            assert recent.len() == 2u64
+            assert recent[0u64].email == "two@t.id"
+            assert recent[1u64].email == "one@t.id"
+            assert recent[0u64].pass_hash.len() == 0u64
+
+            let uid: i64 = match found {
+                .Some(u) => u.id,
+                .None => 0i64,
+            }
+            assert update_user_name_via(wsink, uid, "Uno")
+            let renamed: Option<User> = try { find_user_by_email(db_path, "one@t.id")? } catch { _ => .None }
+            match renamed {
+                .Some(u) => assert u.name == "Uno",
+                .None => assert false,
+            }
+            assert !update_user_name_via(wsink, 9999i64, "Ghost")
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

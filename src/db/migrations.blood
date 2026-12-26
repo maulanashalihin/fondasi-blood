@@ -133,3 +133,35 @@ pub fn init_db(path: str) -> bool needs { Shim, std.sys.Stdio } {
         }
     }
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "migrations and db parent (db open/migrations parity)" {
+    provide { std.sys.Host, Shim } {
+        let ms: Vec<Migration> = all_migrations()
+        assert ms.len() == 7u64
+        let v: u64 = 0u64
+        for m: Migration in ms {
+            v = v + 1u64
+            assert m.version == v.to_i64()
+            assert m.name.len() > 0u64
+            assert m.up.contains("CREATE TABLE") || m.up.contains("ALTER TABLE")
+        }
+        let nested: str = "/tmp/fondasi_blood_test_nested_xyz/sub/app.db"
+        ensure_db_parent(nested.clone())
+        assert init_db(nested.clone())
+        assert init_db(nested.clone())
+        let total: u64 = try { count_all_users(nested.clone())? } catch { _ => 999u64 }
+        assert total == 0u64
+        ensure_db_parent("bare.db")
+        ensure_db_parent(":memory:")
+        ensure_db_parent("/justroot.db")
+    }
+}
+
+test "db parent failure is reported, not fatal (db open parity)" {
+    provide { std.sys.Host, Shim } {
+        ensure_db_parent("/proc/fondasi_blood_missing_xyz/app.db")
+        ensure_db_parent("/tmp/fondasi_blood_test_nested_xyz/sub/app.db")
+    }
+}

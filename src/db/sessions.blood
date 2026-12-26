@@ -34,3 +34,40 @@ pub fn find_user_by_session(path: str, token_hash: str) -> Option<User> needs { 
     }
     .Some(user_from_bufs(out, emailbuf, passbuf, namebuf, rolebuf))
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "db sessions lifecycle and expiry (db::sessions parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_sessions.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let u: Option<User> = create_user_via(wsink, "sess@t.id", "hash", "", now_ms())
+            assert u is .Some(_)
+            let now: i64 = now_ms()
+            assert create_session_via(wsink, "hash-live", 1i64, now, now + 3600000i64)
+            assert create_session_via(wsink, "hash-other", 1i64, now, now + 3600000i64)
+            assert create_session_via(wsink, "hash-dead", 1i64, now, now - 1000i64)
+
+            let live: Option<User> = try { find_user_by_session(db_path, "hash-live")? } catch { _ => .None }
+            assert live is .Some(_)
+            let dead: Option<User> = try { find_user_by_session(db_path, "hash-dead")? } catch { _ => .None }
+            assert dead is .None
+
+            assert delete_other_sessions_via(wsink, 1i64, "hash-live")
+            let kept: Option<User> = try { find_user_by_session(db_path, "hash-live")? } catch { _ => .None }
+            assert kept is .Some(_)
+            let gone: Option<User> = try { find_user_by_session(db_path, "hash-other")? } catch { _ => .None }
+            assert gone is .None
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}

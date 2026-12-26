@@ -90,3 +90,41 @@ pub fn count_open_todos(path: str, user_id: i64) -> u64 needs { Shim } fails { D
     }
     out[0u64].to_u64()
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "db todos title update and owner scoping (db::todos parity)" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+        let db_path: str = "/tmp/fondasi_blood_test_db_todos.db"
+        reset_db(db_path)
+        let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
+        let raw_sink: std.sync.Sink<WriteJob> = wjobs.sink()
+        let wsink: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw_sink)
+        raw_sink.release()
+        defer wsink.release()
+        defer std.sync.Channel.close_drain(move wjobs) { move j => consume_write_reply(j) }
+        scope {
+            let wh: std.tasks.Task<(), std.tasks.NoError> = fork { writer_actor(db_path, wjobs) }
+            let owner: Option<User> = create_user_via(wsink, "owner@t.id", "h", "", now_ms())
+            assert owner is .Some(_)
+            let made: Option<Todo> = create_todo_via(wsink, "first title", 1i64, now_ms())
+            assert made is .Some(_)
+            let tid: i64 = match made {
+                .Some(t) => t.id,
+                .None => 0i64,
+            }
+            assert set_todo_title_via(wsink, tid, 1i64, "edited title")
+            let found: Option<Todo> = try { find_todo(db_path, tid, 1i64)? } catch { _ => .None }
+            match found {
+                .Some(t) => assert t.title == "edited title",
+                .None => assert false,
+            }
+            // Another owner's row is invisible (404 by construction).
+            let alien: Option<Todo> = try { find_todo(db_path, tid, 2i64)? } catch { _ => .None }
+            assert alien is .None
+            assert !set_todo_title_via(wsink, tid, 2i64, "hijacked")
+            wjobs.close()
+            std.tasks.Task.join_ok<()>(move wh)
+        }
+    }
+}
