@@ -10,8 +10,9 @@ computed:
 METRIC (function reachability, not execution counts)
   Universe : every non-empty line inside a top-level `fn` body in
              src/**/*.blood, excluding
-               src/app_tests.blood     (the tests themselves),
-               src/generated_css.blood (embedded data, not code),
+               *_tests.blood           (the tests themselves),
+               src/test_support.blood  (shared test helpers),
+               src/generated_*.blood   (embedded data, not code),
                src/main.blood          (boot entrypoint -- mirror of
                                         fondasi-rust's codecov.yml, which
                                         ignores src/main.rs).
@@ -20,8 +21,12 @@ METRIC (function reachability, not execution counts)
              universe for the same reason Rust's boot code is.
   Covered  : a function is covered when reachable from a test root.
              Roots are (a) every defined function name referenced
-             anywhere in src/app_tests.blood, and (b) every defined
-             function name referenced in the *test-lane wiring* of
+             in test code -- whole *_tests.blood suite files and the
+             shared test_support helpers, plus only the test-block
+             spans of files where tests colocate with production
+             code (so production code never roots itself) -- and
+             (b) every defined function name referenced in the
+             *test-lane wiring* of
              src/handler/router.blood: dispatch_worker + finish_response
              and the FondasiAppTest handle (the production-only
              FondasiTicker/FondasiRoutes span is excluded, so functions
@@ -51,7 +56,7 @@ _args = sys.argv[1:]
 OUT = next((a for a in _args if not a.startswith("--")), "coverage-reachability.info")
 _allow_arg = next((a.split("=", 1)[1] for a in _args if a.startswith("--allow-uncovered")), None)
 ALLOW_UNCOVERED = {"health_payload"} if _allow_arg is None else {x for x in _allow_arg.split(",") if x}
-EXCLUDE = {"src/app_tests.blood", "src/generated_css.blood", "src/main.blood"}
+EXCLUDE = {"src/generated_css.blood", "src/generated_favicon.blood", "src/main.blood", "src/test_support.blood"}
 
 FN_RE = re.compile(r"^(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
 
@@ -121,6 +126,7 @@ def main():
     src_files = sorted(
         p for p in Path(ROOT, "src").rglob("*.blood")
         if p.relative_to(ROOT).as_posix() not in EXCLUDE
+        and not p.name.endswith("_tests.blood")
     )
     functions = {}
     for p in src_files:
@@ -146,14 +152,38 @@ def main():
     # Roots: anything the tests mention, plus the test-lane wiring in
     # router.blood (dispatch/finish + FondasiAppTest handle), excluding
     # fn definition lines (a definition is not a call) and excluding the
-    # production-only Ticker/Exchange span.
-    tests_text = (ROOT / "src/app_tests.blood").read_text(encoding="utf-8", errors="ignore")
+    # production-only Ticker/Exchange span. Test mentions come from the
+    # whole *_tests.blood suites and test_support helpers, plus only the
+    # test-block spans of colocated files (production code sharing a file
+    # with its tests must not root itself).
+    def test_block_spans(text):
+        out = []
+        ls = text.splitlines()
+        i = 0
+        while i < len(ls):
+            if ls[i].startswith("test "):
+                j = i + 1
+                while j < len(ls) and ls[j] != "}":
+                    j += 1
+                out.extend(ls[i:j + 1])
+                i = j + 1
+            else:
+                i += 1
+        return "\n".join(out)
+
+    roots_parts = []
+    for p in sorted(Path(ROOT, "src").rglob("*.blood")):
+        rel = p.relative_to(ROOT).as_posix()
+        if rel.endswith("_tests.blood") or rel == "src/test_support.blood":
+            roots_parts.append(p.read_text(encoding="utf-8", errors="ignore"))
+        elif rel not in EXCLUDE:
+            roots_parts.append(test_block_spans(p.read_text(encoding="utf-8", errors="ignore")))
     router_lines = file_text.get("src/handler/router.blood", "").splitlines()
     lane_start = next((i for i, l in enumerate(router_lines) if "layer FondasiTicker" in l), len(router_lines))
     lane_end = next((i for i, l in enumerate(router_lines) if "layer FondasiWorker" in l), len(router_lines))
     wiring = [l for i, l in enumerate(router_lines)
               if not (lane_start <= i < lane_end) and not FN_RE.match(l)]
-    covered = referenced(tests_text) | referenced("\n".join(wiring))
+    covered = referenced("\n".join(roots_parts)) | referenced("\n".join(wiring))
     stack = list(covered)
     while stack:
         cur = stack.pop()

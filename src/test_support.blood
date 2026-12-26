@@ -1,0 +1,69 @@
+/// Shared helpers for the test suites (the *_tests.blood files and
+/// colocated test blocks). Referenced only from tests, so this
+/// module sits outside the production reachable graph and never
+/// enters the release binary. Provider layers may only be taken
+/// inside test blocks themselves — helpers stay provide-free.
+namespace fondasi_blood
+
+fn test_cfg(path: str) -> Config {
+    Config { port: 8082u16, bind_addr: http.LOOPBACK, db_path: path.clone(), base_url: "http://localhost:8082", env: "dev", workers: 4u64, started_at_ms: 0i64, bench_enabled: false, trust_proxy: false, enable_json_api: false, access_log: "off" }
+}
+
+fn body_text(res: http.Response) -> str {
+    match res.body {
+        .Text(s) => s.clone(),
+        _ => "",
+    }
+}
+
+fn header_or(res: http.Response, name: str) -> str {
+    res.header(name) ?? ""
+}
+
+fn cookie_headers(token: str, partial: bool) -> str {
+    if partial {
+        "Cookie: fondasi_session=${token}\r\nHX-Request: true\r\n"
+    } else {
+        "Cookie: fondasi_session=${token}"
+    }
+}
+
+fn reset_db(path: str) -> () needs { Shim, std.sys.Stdio } {
+    let _ = Shim.exec(path, "DROP TABLE IF EXISTS device_codes; DROP TABLE IF EXISTS api_tokens; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS todos; DROP TABLE IF EXISTS sessions; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS schema_migrations")
+    assert init_db(path)
+}
+
+/// Fixed-env map for config tests (`std.sys.Env.Fixed`): `set` returns
+/// the next map, so fold pairs into an initially empty map.
+fn test_env(pairs: [(str, str)]) -> std.sys.EnvMap {
+    let m: std.sys.EnvMap = std.sys.EnvMap.empty()
+    for pair: (str, str) in pairs {
+        m = try { m.set(pair.0.clone(), pair.1.clone())? } catch { _ => std.sys.EnvMap.empty() }
+    }
+    m
+}
+
+fn device_row(status: str, expires_at: i64, created_at: i64) -> DeviceCode {
+    DeviceCode { id: 1i64, user_id: -1i64, user_code: "ABCD-2345".clone(), client_name: "".clone(), client_ip: "".clone(), user_agent: "".clone(), status: status.clone(), last_polled_at: 0i64, expires_at: expires_at, created_at: created_at }
+}
+
+fn bearer_headers(token: str) -> str {
+    "Authorization: Bearer ${token}\r\n"
+}
+
+/// First `fondasi_…` run of [A-Za-z0-9_] in a page body (the settings
+/// page shows the raw key once — tests fish it out like Rust's do).
+fn extract_api_key(body: str) -> str {
+    let .Some(at) = index_of_str(body.clone(), "fondasi_") else { return "".clone() }
+    let b: [u8] = body
+    let i: u64 = at
+    let out: str = ""
+    while i < b.len() {
+        let c: u8 = b[i]
+        let ok: bool = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) || c == 95u8
+        if !ok { break }
+        out.push(body[i..i + 1u64].clone())
+        i = i + 1u64
+    }
+    out
+}
