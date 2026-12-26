@@ -143,3 +143,18 @@ pub fn authed_home_page(user: User, csrf: str, flash: Option<Flash>, todo_count:
     b.raw_trusted("</section>")
     app_layout("home", user, "home", csrf, flash, b.finish())
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "home pages render (unit)" {
+    let guest: str = body_text(http.Response.html(200u16, home_page("csrf", .None)))
+    assert guest.contains("Ship your first")
+    assert guest.contains("localhost:8082/todos")
+    assert guest.contains("get started")
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 1i64, created_at: 0i64 }
+    let authed: str = body_text(http.Response.html(200u16, authed_home_page(user, "csrf", .None, 7u64, 3u64)))
+    assert authed.contains("welcome back")
+    assert authed.contains("ada@example.com")
+    assert authed.contains(">7<")
+    assert authed.contains(">3<")
+}

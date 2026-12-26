@@ -211,3 +211,30 @@ pub fn api_keys_page(tokens: Vec<ApiToken>, new_key: Option<str>, error: Option<
     b.raw_trusted("</div></section>")
     app_layout("api-keys", user, "api-keys", csrf, flash, b.finish())
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "settings pages render (unit)" {
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "admin".clone(), email_verified_at: 1i64, created_at: 0i64 }
+    let prof: str = body_text(http.Response.html(200u16, profile_page(user.clone(), "csrf", .None, "Ada".clone(), .None, .Some("current password is wrong".clone()), .None, .None)))
+    assert prof.contains("Ada")
+    assert prof.contains("verified</span>")
+    assert prof.contains("current password is wrong")
+    let bob: User = User { id: 2i64, email: "bob@example.com".clone(), pass_hash: "x".clone(), name: "".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64 }
+    let prof2: str = body_text(http.Response.html(200u16, profile_page(bob, "csrf", .None, "".clone(), .None, .None, .None, .None)))
+    assert prof2.contains("unverified")
+    assert prof2.contains("bob@example.com")
+    let admin: str = body_text(http.Response.html(200u16, admin_page(Vec.new(), 42u64, user.clone(), "csrf", .None)))
+    assert admin.contains(">42<")
+    assert admin.contains("UPDATE users SET role='admin'")
+    let toks: Vec<ApiToken> = Vec.new()
+    toks.push(ApiToken { id: 9i64, user_id: 1i64, name: "ci".clone(), suffix: "wxyz".clone(), created_at: 0i64, last_used_at: 0i64 })
+    let keys: str = body_text(http.Response.html(200u16, api_keys_page(toks.clone(), .Some("fondasi_rawkey123".clone()), .None, user.clone(), "csrf", .None)))
+    assert keys.contains("save your new key now")
+    assert keys.contains("fondasi_rawkey123")
+    assert keys.contains("fondasi_••••wxyz")
+    assert keys.contains("never used")
+    let keys2: str = body_text(http.Response.html(200u16, api_keys_page(toks, .None, .Some("name too long (max 80)".clone()), user, "csrf", .None)))
+    assert keys2.contains("name too long (max 80)")
+    assert !keys2.contains("save your new key now")
+}

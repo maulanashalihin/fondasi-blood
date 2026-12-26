@@ -92,3 +92,19 @@ pub fn register_page(csrf: str, flash: Option<Flash>, email_err: Option<str>, pa
         false,
     )
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "auth pages render (unit)" {
+    let login: str = body_text(http.Response.html(200u16, login_page("csrf", .None, .Some("wrong email or password".clone()), "ada@example.com".clone(), .Some("enter a valid email".clone()), .None, "/todos".clone())))
+    assert login.contains("welcome back")
+    assert login.contains("wrong email or password")
+    assert login.contains("enter a valid email")
+    assert login.contains("ada@example.com")
+    assert login.contains("remember me for 90 days")
+    let reg: str = body_text(http.Response.html(200u16, register_page("csrf", .None, .None, .Some("password too short (min 8)".clone()), "".clone(), "".clone())))
+    assert reg.contains("create account")
+    assert reg.contains("display name")
+    assert reg.contains("password too short (min 8)")
+    assert !reg.contains("remember me")
+}

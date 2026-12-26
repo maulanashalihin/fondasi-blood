@@ -75,3 +75,23 @@ pub fn device_page(state: str, user_code: str, client_name: str, client_ip: str,
     b.raw_trusted("</div></div></section>")
     app_layout("device", user, "device", csrf, flash, b.finish())
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "device page states render (unit)" {
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "Ada".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64 }
+    let pending: str = body_text(http.Response.html(200u16, device_page("pending".clone(), "ABCD-EFGH".clone(), "my agent".clone(), "[INFRA_IPV4_4907ca27ea34_LEN12]".clone(), "agent/1.0".clone(), "2 min ago".clone(), 8i64, user.clone(), "csrf", .None)))
+    assert pending.contains("approve this device?")
+    assert pending.contains("ABCD-EFGH")
+    assert pending.contains("my agent")
+    assert pending.contains("[INFRA_IPV4_4907ca27ea34_LEN12]")
+    assert pending.contains("8 min")
+    let approved: str = body_text(http.Response.html(200u16, device_page("approved".clone(), "".clone(), "".clone(), "".clone(), "".clone(), "".clone(), 0i64, user.clone(), "csrf", .None)))
+    assert approved.contains("approved")
+    assert !approved.contains("approve this device?")
+    let denied: str = body_text(http.Response.html(200u16, device_page("denied".clone(), "".clone(), "".clone(), "".clone(), "".clone(), "".clone(), 0i64, user.clone(), "csrf", .None)))
+    assert denied.contains("denied")
+    assert denied.contains("will stop polling")
+    let invalid: str = body_text(http.Response.html(200u16, device_page("bogus".clone(), "".clone(), "".clone(), "".clone(), "".clone(), "".clone(), 0i64, user, "csrf", .None)))
+    assert invalid.contains("code not valid")
+}

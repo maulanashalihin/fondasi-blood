@@ -137,3 +137,23 @@ pub fn todos_page(user: User, csrf: str, flash: Option<Flash>, error: Option<str
     b.raw_trusted("</section>")
     app_layout("todos", user, "todos", csrf, flash, b.finish())
 }
+
+// --- tests (discovered by blood test; not part of the release binary) ---
+
+test "todos page and fragment render (unit)" {
+    let todos: Vec<Todo> = Vec.new()
+    todos.push(Todo { id: 5i64, user_id: 1i64, title: "<b>bold</b> task".clone(), done: 1i64, created_at: 0i64 })
+    todos.push(Todo { id: 3i64, user_id: 1i64, title: "plain task".clone(), done: 0i64, created_at: 0i64 })
+    let user: User = User { id: 1i64, email: "ada@example.com".clone(), pass_hash: "x".clone(), name: "".clone(), role: "user".clone(), email_verified_at: 0i64, created_at: 0i64 }
+    let frag: str = body_text(http.Response.html(200u16, todo_list_fragment(todos.clone(), "csrf", .Some("title too long".clone()))))
+    assert frag.contains("title too long")
+    assert frag.contains("&lt;b&gt;bold&lt;/b&gt; task")
+    assert !frag.contains("<b>bold</b>")
+    assert frag.contains("/todos/5/toggle")
+    assert frag.contains("/todos/3/delete")
+    let page: str = body_text(http.Response.html(200u16, todos_page(user, "csrf", .None, .None, todos, 2u64, 5u64, 1u64)))
+    assert page.contains("page 2 / 5")
+    assert page.contains("1 open.")
+    let empty: str = body_text(http.Response.html(200u16, todo_list_fragment(Vec.new(), "csrf", .None)))
+    assert empty.contains("No tasks yet")
+}
