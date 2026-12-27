@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/maulanashalihin/fondasi-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/maulanashalihin/fondasi-blood/actions)
 [![Coverage](https://codecov.io/gh/maulanashalihin/fondasi-blood/graph/badge.svg)](https://codecov.io/gh/maulanashalihin/fondasi-blood)
-[![Blood](https://img.shields.io/badge/blood-0.0.23%2B-red)](https://blood-lang.org)
+[![Blood](https://img.shields.io/badge/blood-0.0.25%2B-red)](https://blood-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-3.50.4-003B57?logo=sqlite)](https://www.sqlite.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -101,7 +101,7 @@ Ubuntu, where the Linux toolchain installs natively and localhost
 ports forward.
 
 One command installs the `fondasi` helper plus the pinned Blood
-v0.0.23 toolchain via the official installer (`~/.blood/bin`; Windows:
+v0.0.25 toolchain via the official installer (`~/.blood/bin`; Windows:
 verifies an existing install). Refresh later with
 `fondasi setup --blood`; verify anytime with `fondasi doctor`.
 
@@ -119,10 +119,10 @@ verifies an existing install). Refresh later with
 - `command not found` after install? Open a new terminal so
   `~/.local/bin` and `~/.blood/bin` land on your `PATH`, or export
   `PATH="$HOME/.blood/bin:$PATH"` manually.
-- Already have Blood? Any v0.0.23+ in `PATH` passes setup; an older
-  (or missing) one gets the pinned v0.0.23 installed alongside it via
+- Already have Blood? Any v0.0.25+ in `PATH` passes setup; an older
+  (or missing) one gets the pinned v0.0.25 installed alongside it via
   the official installer (toolchains are additive — nothing is
-  overwritten). An existing `~/.blood/toolchains/v0.0.23` also
+  overwritten). An existing `~/.blood/toolchains/v0.0.25` also
   satisfies the check. On Windows setup only verifies — it never
   installs Blood itself.
 </details>
@@ -150,9 +150,9 @@ cd fondasi-blood && cp .env.example .env && ./scripts/dev.sh dev
 
 ### what to install (one-time)
 
-- Blood v0.0.23+ — `fondasi setup --blood`, or the official installer:
+- Blood v0.0.25+ — `fondasi setup --blood`, or the official installer:
   `curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh`
-  (`scripts/dev.sh` prefers `~/.blood/toolchains/v0.0.23` when present)
+  (`scripts/dev.sh` prefers `~/.blood/toolchains/v0.0.25` when present)
 - git (`git --version`)
 - Clang 16+ (Linux) / Xcode Command Line Tools (macOS) — the SQLite
   amalgamation and Blood programs compile with Clang
@@ -395,7 +395,7 @@ fondasi-rust on the same box.
 > hashing here is textbook argon2id (RFC 9106 vector-tested), but
 > treat `src/auth/password.blood` as a labeled swap point if you need
 > audited crypto for a real launch. Blood itself is pre-alpha with no
-> compatibility promise before 1.0 — pin a v0.0.23+ toolchain.
+> compatibility promise before 1.0 — pin a v0.0.25+ toolchain.
 
 ## configuration
 
@@ -615,7 +615,7 @@ anything is red — no manual SSH or `systemctl` from you, ever.
       upstream — decide consciously whether your launch can accept
       that, or swap `src/auth/password.blood`'s two crypto functions.
 - [ ] Blood itself is pre-alpha upstream (no compatibility promise
-      before 1.0): pin a v0.0.23+ toolchain and expect upgrade work.
+      before 1.0): pin a v0.0.25+ toolchain and expect upgrade work.
 - [ ] Restore drill: copy `app.db` aside, boot against the copy.
 - [ ] `./scripts/dev.sh test` green on the commit you deploy.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reachability coverage report for fondasi-blood -> lcov.info for Codecov.
 
-Why not instrumented coverage: the Blood toolchain (0.0.23) has no
+Why not instrumented coverage: the Blood toolchain (0.0.25) has no
 coverage mode -- `blood test --help` offers no coverage flag or env var
 (verified). fondasi-rust gets a true number from cargo-llvm-cov; Blood
 cannot. This script therefore reports the honest proxy that *can* be

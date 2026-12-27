@@ -6,7 +6,7 @@ code structurally consistent.
 
 ## Stack
 
-- **Blood v0.0.23+, one static binary.** Dep: `http` only (its
+- **Blood v0.0.25+, one static binary.** Dep: `http` only (its
   `html` submodule provides `html.Buffer`/`html.Html`, which replaced
   `http.HtmlBuf`/`http.SafeHtml` in 0.0.23), plus the
   vendored SQLite C amalgamation (`ffi/sqlite3.c`, 3.50.4) behind a
@@ -225,8 +225,8 @@ code structurally consistent.
   "long ago" without an explicit `== 0` arm (the hourly token-touch
   gate broke exactly this way on fresh-booted Linux CI runners), and
   never feed it to calendar formatting (`fmt_date_ms` guards this).
-- Toolchain: Blood **v0.0.23+** (`scripts/dev.sh` prefers
-  `~/.blood/toolchains/v0.0.23` when present). Tests run against a
+- Toolchain: Blood **v0.0.25+** (`scripts/dev.sh` prefers
+  `~/.blood/toolchains/v0.0.25` when present). Tests run against a
   temp-file DB per test (unique path + `reset_db` DROP) — the Shim
   switches thread-local connections by path. For Blood syntax/stdlib
   beyond the patterns already in this repo, consult the pinned

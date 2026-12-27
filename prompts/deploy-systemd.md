@@ -18,13 +18,13 @@ Placeholders:
    strategy as fondasi-rust's prompts (macOS/Windows laptop → Linux
    VPS binary; nothing is built on the server):
 
-   Prerequisites: Blood v0.0.23+ (`fondasi setup --blood`), zig
+   Prerequisites: Blood v0.0.25+ (`fondasi setup --blood`), zig
    (macOS: `brew install zig`; Linux: package manager or ziglang.org),
    python3. The repo ships a `clang` shim at `tools/zigwrap/clang`
    that forwards Blood's compiler calls to `zig cc` (it drops the
    GNU-ld args zig rejects and maps `-march=x86` → `x86-64`);
    `BLOOD_CPU=generic` sidesteps a Blood lowerer bug (present in
-   0.0.22 and 0.0.23) that rejects every x86_64 target with
+   0.0.22–0.0.25) that rejects every x86_64 target with
    `unknown CPU: 'x86'`. Both workarounds can be deleted once
    upstream fixes the lowerer.
 

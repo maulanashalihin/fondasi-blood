@@ -8,11 +8,13 @@ cannot parse:
   - `--target[=...]`   (the hardcoded -target replaces it)
   - a bare `--` separator
   - `--push-state` / `--pop-state` (also inside -Wl, lists)
+  - `--no-dependent-libraries` (also inside -Wl, lists)
+  - `--icf` / `--icf=*` (also inside -Wl, lists)
+  - `-mllvm <arg>` (also inside -Wl, lists)
   - `-z nopack-relative-relocs` (also inside -Wl, lists)
   - `-march=x86` / `-mcpu=x86[_64]` -> `x86-64`
 Used with BLOOD_CPU=generic, which sidesteps the Blood lowerer bug
-(present in 0.0.22 and 0.0.23) rejecting every x86_64 target with
-"unknown CPU: 'x86'".
+rejecting every x86_64 target with "unknown CPU: 'x86'".
 """
 import subprocess, sys
 raw = sys.argv[1:]
@@ -26,7 +28,9 @@ while i < len(raw):
         continue
     if a.startswith("--target=") or a == "--":
         continue
-    if a in ("--push-state", "--pop-state"):
+    if a in ("--push-state", "--pop-state", "--no-dependent-libraries"):
+        continue
+    if a == "--icf" or a.startswith("--icf="):
         continue
     if a == "-z" and i < len(raw) and raw[i].startswith("nopack"):
         i += 1
@@ -39,8 +43,14 @@ while i < len(raw):
         j = 0
         while j < len(comps):
             c = comps[j]
-            if c in ("--push-state", "--pop-state"):
+            if c in ("--push-state", "--pop-state", "--no-dependent-libraries"):
                 j += 1
+                continue
+            if c == "--icf" or c.startswith("--icf="):
+                j += 1
+                continue
+            if c == "-mllvm":
+                j += 2
                 continue
             if c == "-z" and j + 1 < len(comps) and comps[j + 1].startswith("nopack"):
                 j += 2
