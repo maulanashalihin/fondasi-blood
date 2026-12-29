@@ -1,5 +1,5 @@
 /// fondasi-blood manifest. Since the FFI rewrite the SQLite engine is the
-/// vendored C amalgamation (ffi/sqlite3.c, SQLite 3.50.4, public domain)
+/// vendored C amalgamation (ffi/sqlite3.c, SQLite 3.55.0, public domain)
 /// driven by ffi/shim.c — see ffi/README.md. No sql/bsqlite dependency.
 Package {
     name: "fondasi_blood"
@@ -16,6 +16,8 @@ Package {
     }
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+        Dep { name: "html", source: .Blood }
     ]
     grants: [
         Grant { via: ["http", "schedule"], caps: [.Clock] }

@@ -39,7 +39,7 @@ pub fn find_user_by_session(path: str, token_hash: str) -> Option<User> needs { 
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "db sessions lifecycle and expiry (db::sessions parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_db_sessions.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

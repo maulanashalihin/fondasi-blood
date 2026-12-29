@@ -1,7 +1,7 @@
 # ffi/ — vendored SQLite C engine
 
-- `sqlite3.c` / `sqlite3.h`: the **SQLite 3.50.4 amalgamation**
-  (https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip), public
+- `sqlite3.c` / `sqlite3.h`: the **SQLite 3.55.0 amalgamation**
+  (https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip), public
   domain. It is compiled into the app binary by Blood's FFI `Link`
   (`c_sources` in `package.blood`), so deploys stay one static binary —
   no system libsqlite3 at runtime.

@@ -7,7 +7,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "home, health and static assets respond" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_home.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -75,7 +75,7 @@ test "home, health and static assets respond" {
 }
 
 test "healthz json envelope (healthz_ok + health_json parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_healthz.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -108,7 +108,7 @@ test "healthz json envelope (healthz_ok + health_json parity)" {
 }
 
 test "security.txt and favicon.ico (not_found_and_security_txt parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_misc.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -143,7 +143,7 @@ test "security.txt and favicon.ico (not_found_and_security_txt parity)" {
 }
 
 test "prod csrf field and header token (prod_csrf + prod_csrf_header_token parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_csrf.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -194,7 +194,7 @@ test "prod csrf field and header token (prod_csrf + prod_csrf_header_token parit
 }
 
 test "bench harness gated by ENABLE_BENCH (bench parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_bench.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -238,7 +238,7 @@ test "bench harness gated by ENABLE_BENCH (bench parity)" {
 }
 
 test "session expiry enforced and boot purge sweeps (purge parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_purge.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -276,7 +276,7 @@ test "session expiry enforced and boot purge sweeps (purge parity)" {
 }
 
 test "security headers, request id and cache contract (security/requestid/cache parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_security.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -343,7 +343,7 @@ test "security headers, request id and cache contract (security/requestid/cache 
 }
 
 test "static contract, traversal and events lane (static parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_static.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -425,7 +425,7 @@ test "static contract, traversal and events lane (static parity)" {
 }
 
 test "shell rendering contracts (theme_toggle/nav/forms/display-name parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_shell.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -508,7 +508,7 @@ test "shell rendering contracts (theme_toggle/nav/forms/display-name parity)" {
 }
 
 test "flash toast rendering (flash_toast_call_maps_kinds parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_flash.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -565,7 +565,7 @@ test "flash toast rendering (flash_toast_call_maps_kinds parity)" {
 }
 
 test "bench edges (bench parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_bench_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -613,8 +613,14 @@ test "bench edges (bench parity)" {
 }
 
 test "broken db health and errors (healthz_broken_db_is_503 + broken_table_500s parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
-        let broken_path: str = "/tmp/fondasi_blood_test_missing_dir_9f3/app.db"
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
+        let broken_path: str = "/fondasi_blood_test_missing_dir_9f3/app.db"
+        // bsqlite open_rw creates missing parent directories; a regular
+        // file at the parent path breaks the open under BOTH engines.
+        // (Root-level path: a fresh MemFs has no /tmp and write does not
+        // create intermediate dirs, so the blocker must sit at /.)
+        let _ = try { std.sys.Fs.remove_tree("/fondasi_blood_test_missing_dir_9f3")? } catch { _ => () }
+        let _ = try { std.sys.Fs.write("/fondasi_blood_test_missing_dir_9f3", zero_buf(16u64))? } catch { _ => () }
         let wjobs0: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
         let raw0: std.sync.Sink<WriteJob> = wjobs0.sink()
         let wsink0: std.sync.Sink<WriteJob> = std.sync.Sink.share(raw0)
@@ -637,7 +643,7 @@ test "broken db health and errors (healthz_broken_db_is_503 + broken_table_500s 
             }
         }
     }
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_broken.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -687,7 +693,7 @@ test "auth rate limiter (ratelimit limit_and_reset parity)" {
         window.store(0u64, std.sync.Ordering.Release)
         assert !auth_rate_limited(window, count)
     }
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_ratelimit.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -718,7 +724,7 @@ test "auth rate limiter (ratelimit limit_and_reset parity)" {
 }
 
 test "public files served from disk (public parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_public.db"
         reset_db(db_path)
         try {

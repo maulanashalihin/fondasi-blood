@@ -10,6 +10,9 @@ pub struct Config {
     /// direct-to-port edge routing such as Cloudflare Origin Rules).
     pub bind_addr: u32,
     pub db_path: str,
+    /// SQLite engine behind Shim: "amalgamation" (vendored C via FFI,
+    /// default) or "bsqlite" (pure Blood pkg/bsqlite). See src/db/shim.blood.
+    pub db_engine: str = "amalgamation",
     pub base_url: str,
     /// "dev" or "prod". prod enables CSRF checks and Secure cookies.
     pub env: str,
@@ -92,6 +95,11 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
         problems.push("APP_ENV must be \"dev\" or \"prod\"")
     }
 
+    let db_engine: str = env_or("DB_ENGINE", "amalgamation")
+    if db_engine != "amalgamation" && db_engine != "bsqlite" {
+        problems.push("DB_ENGINE must be \"amalgamation\" or \"bsqlite\"")
+    }
+
     let workers_raw: str = env_or("WORKERS", "16")
     let workers: u64 = 16u64
     try {
@@ -138,6 +146,7 @@ pub fn load_config() -> Option<Config> needs { std.sys.Env, std.sys.Stdio, std.s
             port,
             bind_addr,
             db_path: env_or("DB_PATH", "./data/app.db"),
+            db_engine,
             base_url,
             env,
             workers,

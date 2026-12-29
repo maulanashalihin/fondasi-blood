@@ -1,18 +1,12 @@
-/// FFI boundary to the vendored SQLite C engine (ffi/shim.c) plus the
-/// crate-wide DB error type. `Shim` is a *shareable* extern service:
-/// stateless C calls, safe to call from parallel workers concurrently.
-/// Every op takes the DB path first; the C side keeps one thread-local
-/// connection (and cached prepared statements) per carrier thread and
-/// switches connections when the path changes (used by tests).
+/// FFI boundary to the vendored SQLite C engine (ffi/shim.c).
+/// `CShim` is the raw extern surface (stateless C calls, thread-local
+/// connections + cached prepared statements in C); `Shim.CAmalgamation`
+/// is the pure-Blood provider layer over it, selected by DB_ENGINE
+/// (see src/db/shim.blood for the service interface).
 /// Return codes: 0 ok, 1 not-found/no-row, <0 error.
 namespace fondasi_blood
 
-@derive(Eq, Show)
-pub enum DbError {
-    Failed,
-}
-
-pub shareable extern service Shim {
+pub shareable extern service CShim {
     fn ensure(path: [u8]) -> i32 = "shim_ensure"
     fn exec(path: [u8], sql: [u8]) -> i32 = "shim_exec"
     fn query_int(path: [u8], sql: [u8], mut out: [i64]) -> i32 = "shim_query_int"
@@ -62,4 +56,203 @@ pub shareable extern service Shim {
     fn begin(path: [u8]) -> i32 = "shim_begin"
     fn commit(path: [u8]) -> i32 = "shim_commit"
     fn rollback(path: [u8]) -> i32 = "shim_rollback"
+}
+
+pub layer Shim.CAmalgamation: Shim needs { CShim } {
+    fn ensure(path: [u8]) -> i32 {
+        CShim.ensure(path)
+    }
+
+    fn exec(path: [u8], sql: [u8]) -> i32 {
+        CShim.exec(path, sql)
+    }
+
+    fn query_int(path: [u8], sql: [u8], mut out: [i64]) -> i32 {
+        CShim.query_int(path, sql, mut out)
+    }
+
+    fn query_text(path: [u8], sql: [u8], mut buf: [u8], mut out: [i64]) -> i32 {
+        CShim.query_text(path, sql, mut buf, mut out)
+    }
+
+    fn user_by_email(path: [u8], email: [u8], mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8], mut namebuf: [u8], mut rolebuf: [u8], mut googlebuf: [u8]) -> i32 {
+        CShim.user_by_email(path, email, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf, mut googlebuf)
+    }
+
+    fn user_by_google_id(path: [u8], gid: [u8], mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8], mut namebuf: [u8], mut rolebuf: [u8], mut googlebuf: [u8]) -> i32 {
+        CShim.user_by_google_id(path, gid, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf, mut googlebuf)
+    }
+
+    fn user_create(path: [u8], email: [u8], pass: [u8], name: [u8], google: [u8], email_verified_at: i64, created_at: i64, mut out: [i64]) -> i32 {
+        CShim.user_create(path, email, pass, name, google, email_verified_at, created_at, mut out)
+    }
+
+    fn user_link_google(path: [u8], gid: [u8], user_id: i64, mut out: [i64]) -> i32 {
+        CShim.user_link_google(path, gid, user_id, mut out)
+    }
+
+    fn user_update_name(path: [u8], user_id: i64, name: [u8], mut out: [i64]) -> i32 {
+        CShim.user_update_name(path, user_id, name, mut out)
+    }
+
+    fn user_update_password(path: [u8], user_id: i64, pass: [u8], mut out: [i64]) -> i32 {
+        CShim.user_update_password(path, user_id, pass, mut out)
+    }
+
+    fn user_count_all(path: [u8], mut out: [i64]) -> i32 {
+        CShim.user_count_all(path, mut out)
+    }
+
+    fn users_recent_flat(path: [u8], limit: i64, mut vals: [i64], mut emails: [u8], mut roles: [u8], mut out: [i64]) -> i32 {
+        CShim.users_recent_flat(path, limit, mut vals, mut emails, mut roles, mut out)
+    }
+
+    fn session_create(path: [u8], hash: [u8], user_id: i64, created_at: i64, expires_at: i64) -> i32 {
+        CShim.session_create(path, hash, user_id, created_at, expires_at)
+    }
+
+    fn session_resolve(path: [u8], hash: [u8], now_ms: i64, mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8], mut namebuf: [u8], mut rolebuf: [u8], mut googlebuf: [u8]) -> i32 {
+        CShim.session_resolve(path, hash, now_ms, mut out, mut emailbuf, mut passbuf, mut namebuf, mut rolebuf, mut googlebuf)
+    }
+
+    fn session_delete(path: [u8], hash: [u8], mut out: [i64]) -> i32 {
+        CShim.session_delete(path, hash, mut out)
+    }
+
+    fn session_delete_user(path: [u8], user_id: i64, except_hash: [u8], mut out: [i64]) -> i32 {
+        CShim.session_delete_user(path, user_id, except_hash, mut out)
+    }
+
+    fn todo_count(path: [u8], user_id: i64, mut out: [i64]) -> i32 {
+        CShim.todo_count(path, user_id, mut out)
+    }
+
+    fn todo_count_state(path: [u8], user_id: i64, done: i64, mut out: [i64]) -> i32 {
+        CShim.todo_count_state(path, user_id, done, mut out)
+    }
+
+    fn todo_list_flat(path: [u8], user_id: i64, limit: i64, offset: i64, mut vals: [i64], mut names: [u8], mut out: [i64]) -> i32 {
+        CShim.todo_list_flat(path, user_id, limit, offset, mut vals, mut names, mut out)
+    }
+
+    fn todo_find(path: [u8], id: i64, user_id: i64, mut out: [i64], mut titlebuf: [u8]) -> i32 {
+        CShim.todo_find(path, id, user_id, mut out, mut titlebuf)
+    }
+
+    fn todo_create(path: [u8], title: [u8], user_id: i64, created_at: i64, mut out: [i64]) -> i32 {
+        CShim.todo_create(path, title, user_id, created_at, mut out)
+    }
+
+    fn todo_set_done(path: [u8], id: i64, user_id: i64, done: i64, mut out: [i64]) -> i32 {
+        CShim.todo_set_done(path, id, user_id, done, mut out)
+    }
+
+    fn todo_set_title(path: [u8], id: i64, user_id: i64, title: [u8], mut out: [i64]) -> i32 {
+        CShim.todo_set_title(path, id, user_id, title, mut out)
+    }
+
+    fn todo_delete(path: [u8], id: i64, user_id: i64, mut out: [i64]) -> i32 {
+        CShim.todo_delete(path, id, user_id, mut out)
+    }
+
+    fn note_create(path: [u8], user_id: i64, title: [u8], body: [u8], created_at: i64, mut out: [i64]) -> i32 {
+        CShim.note_create(path, user_id, title, body, created_at, mut out)
+    }
+
+    fn note_find(path: [u8], id: i64, user_id: i64, mut out: [i64], mut titlebuf: [u8], mut bodybuf: [u8]) -> i32 {
+        CShim.note_find(path, id, user_id, mut out, mut titlebuf, mut bodybuf)
+    }
+
+    fn note_list_flat(path: [u8], user_id: i64, limit: i64, offset: i64, mut vals: [i64], mut titles: [u8], mut bodies: [u8], mut out: [i64]) -> i32 {
+        CShim.note_list_flat(path, user_id, limit, offset, mut vals, mut titles, mut bodies, mut out)
+    }
+
+    fn note_count(path: [u8], user_id: i64, mut out: [i64]) -> i32 {
+        CShim.note_count(path, user_id, mut out)
+    }
+
+    fn note_update(path: [u8], id: i64, user_id: i64, title: [u8], body: [u8], mut out: [i64]) -> i32 {
+        CShim.note_update(path, id, user_id, title, body, mut out)
+    }
+
+    fn note_delete(path: [u8], id: i64, user_id: i64, mut out: [i64]) -> i32 {
+        CShim.note_delete(path, id, user_id, mut out)
+    }
+
+    fn token_create(path: [u8], user_id: i64, name: [u8], hash: [u8], suffix: [u8], created_at: i64, mut out: [i64]) -> i32 {
+        CShim.token_create(path, user_id, name, hash, suffix, created_at, mut out)
+    }
+
+    fn token_by_hash(path: [u8], hash: [u8], mut out: [i64], mut namebuf: [u8], mut suffixbuf: [u8]) -> i32 {
+        CShim.token_by_hash(path, hash, mut out, mut namebuf, mut suffixbuf)
+    }
+
+    fn token_list_flat(path: [u8], user_id: i64, mut vals: [i64], mut names: [u8], mut suffixes: [u8], mut out: [i64]) -> i32 {
+        CShim.token_list_flat(path, user_id, mut vals, mut names, mut suffixes, mut out)
+    }
+
+    fn token_revoke(path: [u8], id: i64, user_id: i64, now: i64, mut out: [i64]) -> i32 {
+        CShim.token_revoke(path, id, user_id, now, mut out)
+    }
+
+    fn token_touch(path: [u8], id: i64, now: i64, mut out: [i64]) -> i32 {
+        CShim.token_touch(path, id, now, mut out)
+    }
+
+    fn device_create(path: [u8], hash: [u8], code: [u8], name: [u8], ip: [u8], ua: [u8], expires_at: i64, created_at: i64, mut out: [i64]) -> i32 {
+        CShim.device_create(path, hash, code, name, ip, ua, expires_at, created_at, mut out)
+    }
+
+    fn device_by_hash(path: [u8], hash: [u8], mut out: [i64], mut codebuf: [u8], mut namebuf: [u8], mut ipbuf: [u8], mut uabuf: [u8], mut statusbuf: [u8]) -> i32 {
+        CShim.device_by_hash(path, hash, mut out, mut codebuf, mut namebuf, mut ipbuf, mut uabuf, mut statusbuf)
+    }
+
+    fn device_by_user_code(path: [u8], code: [u8], mut out: [i64], mut codebuf: [u8], mut namebuf: [u8], mut ipbuf: [u8], mut uabuf: [u8], mut statusbuf: [u8]) -> i32 {
+        CShim.device_by_user_code(path, code, mut out, mut codebuf, mut namebuf, mut ipbuf, mut uabuf, mut statusbuf)
+    }
+
+    fn device_approve(path: [u8], id: i64, user_id: i64, key: [u8], now: i64, mut out: [i64]) -> i32 {
+        CShim.device_approve(path, id, user_id, key, now, mut out)
+    }
+
+    fn device_deny(path: [u8], id: i64, mut out: [i64]) -> i32 {
+        CShim.device_deny(path, id, mut out)
+    }
+
+    fn device_pending(path: [u8], id: i64, mut out: [i64], mut keybuf: [u8]) -> i32 {
+        CShim.device_pending(path, id, mut out, mut keybuf)
+    }
+
+    fn device_consume_clear(path: [u8], id: i64, mut out: [i64]) -> i32 {
+        CShim.device_consume_clear(path, id, mut out)
+    }
+
+    fn device_mark_polled(path: [u8], id: i64, now: i64, mut out: [i64]) -> i32 {
+        CShim.device_mark_polled(path, id, now, mut out)
+    }
+
+    fn device_delete(path: [u8], id: i64, mut out: [i64]) -> i32 {
+        CShim.device_delete(path, id, mut out)
+    }
+
+    fn device_purge(path: [u8], now: i64, mut out: [i64]) -> i32 {
+        CShim.device_purge(path, now, mut out)
+    }
+
+    fn migration_insert(path: [u8], version: i64, name: [u8], checksum: [u8]) -> i32 {
+        CShim.migration_insert(path, version, name, checksum)
+    }
+
+    fn begin(path: [u8]) -> i32 {
+        CShim.begin(path)
+    }
+
+    fn commit(path: [u8]) -> i32 {
+        CShim.commit(path)
+    }
+
+    fn rollback(path: [u8]) -> i32 {
+        CShim.rollback(path)
+    }
+
 }

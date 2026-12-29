@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "register → todos CRUD → logout over HTTP" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_crud.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -85,7 +85,7 @@ test "register → todos CRUD → logout over HTTP" {
 }
 
 test "todos plain posts and validation branches (todos_ops/plain_delete_redirects parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_todosplain.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -170,7 +170,7 @@ test "todos plain posts and validation branches (todos_ops/plain_delete_redirect
 }
 
 test "todos pagination and format=json accept (todos_ops parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_pagination.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

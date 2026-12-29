@@ -94,7 +94,7 @@ pub fn count_open_todos(path: str, user_id: i64) -> u64 needs { Shim } fails { D
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "db todos title update and owner scoping (db::todos parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_db_todos.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

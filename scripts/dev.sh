@@ -27,7 +27,9 @@ cd "$(dirname "$0")/.."
 # The FFI rewrite needs Blood v0.0.25+ (vendored amalgamation build;
 # package.lock pins http to the v0.0.25 tag);
 # prefer that toolchain when installed, else fall back to PATH/default.
-if [ -x "$HOME/.blood/toolchains/v0.0.25/blood" ]; then
+if [ -x "$HOME/.blood/toolchains/v0.0.26/blood" ]; then
+    export PATH="$HOME/.blood/toolchains/v0.0.26:$HOME/.blood/bin:$PATH"
+elif [ -x "$HOME/.blood/toolchains/v0.0.25/blood" ]; then
     export PATH="$HOME/.blood/toolchains/v0.0.25:$HOME/.blood/bin:$PATH"
 elif ! command -v blood >/dev/null 2>&1; then
     export PATH="$HOME/.blood/bin:$PATH"

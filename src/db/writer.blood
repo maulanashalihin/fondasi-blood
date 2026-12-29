@@ -991,7 +991,7 @@ pub fn purge_devices_via(wsink: std.sync.Sink<WriteJob>, now: i64) -> bool {
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "writer failure survival and missing rows (db writer parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_writer.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

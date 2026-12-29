@@ -1,0 +1,69 @@
+/// The DB boundary service plus the crate-wide DB error type.
+/// `Shim` ops are the flat-buffer protocol the domain files in
+/// `src/db/` decode: every op takes the DB path first and returns
+/// 0 ok, 1 not-found/no-row, <0 error (list ops return the row
+/// count >= 0 and flag buffer truncation in `out`). The one
+/// implementation is `Shim.Bsql` in `src/db/bsqlite_shim.blood`
+/// (pure Blood over bsqlite, shaped after the former C shim).
+/// Two providers implement it, selected by DB_ENGINE (see config):
+/// `Shim.CAmalgamation` in src/db/ffi.blood (vendored C SQLite over
+/// FFI, the historical default) and `Shim.Bsql` in
+/// src/db/bsqlite_shim.blood (pure Blood over pkg/bsqlite).
+namespace fondasi_blood
+
+@derive(Eq, Show)
+pub enum DbError {
+    Failed,
+}
+
+pub shareable service Shim {
+    fn ensure(path: [u8]) -> i32
+    fn exec(path: [u8], sql: [u8]) -> i32
+    fn query_int(path: [u8], sql: [u8], mut out: [i64]) -> i32
+    fn query_text(path: [u8], sql: [u8], mut buf: [u8], mut out: [i64]) -> i32
+    fn user_by_email(path: [u8], email: [u8], mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8], mut namebuf: [u8], mut rolebuf: [u8], mut googlebuf: [u8]) -> i32
+    fn user_by_google_id(path: [u8], gid: [u8], mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8], mut namebuf: [u8], mut rolebuf: [u8], mut googlebuf: [u8]) -> i32
+    fn user_create(path: [u8], email: [u8], pass: [u8], name: [u8], google: [u8], email_verified_at: i64, created_at: i64, mut out: [i64]) -> i32
+    fn user_link_google(path: [u8], gid: [u8], user_id: i64, mut out: [i64]) -> i32
+    fn user_update_name(path: [u8], user_id: i64, name: [u8], mut out: [i64]) -> i32
+    fn user_update_password(path: [u8], user_id: i64, pass: [u8], mut out: [i64]) -> i32
+    fn user_count_all(path: [u8], mut out: [i64]) -> i32
+    fn users_recent_flat(path: [u8], limit: i64, mut vals: [i64], mut emails: [u8], mut roles: [u8], mut out: [i64]) -> i32
+    fn session_create(path: [u8], hash: [u8], user_id: i64, created_at: i64, expires_at: i64) -> i32
+    fn session_resolve(path: [u8], hash: [u8], now_ms: i64, mut out: [i64], mut emailbuf: [u8], mut passbuf: [u8], mut namebuf: [u8], mut rolebuf: [u8], mut googlebuf: [u8]) -> i32
+    fn session_delete(path: [u8], hash: [u8], mut out: [i64]) -> i32
+    fn session_delete_user(path: [u8], user_id: i64, except_hash: [u8], mut out: [i64]) -> i32
+    fn todo_count(path: [u8], user_id: i64, mut out: [i64]) -> i32
+    fn todo_count_state(path: [u8], user_id: i64, done: i64, mut out: [i64]) -> i32
+    fn todo_list_flat(path: [u8], user_id: i64, limit: i64, offset: i64, mut vals: [i64], mut names: [u8], mut out: [i64]) -> i32
+    fn todo_find(path: [u8], id: i64, user_id: i64, mut out: [i64], mut titlebuf: [u8]) -> i32
+    fn todo_create(path: [u8], title: [u8], user_id: i64, created_at: i64, mut out: [i64]) -> i32
+    fn todo_set_done(path: [u8], id: i64, user_id: i64, done: i64, mut out: [i64]) -> i32
+    fn todo_set_title(path: [u8], id: i64, user_id: i64, title: [u8], mut out: [i64]) -> i32
+    fn todo_delete(path: [u8], id: i64, user_id: i64, mut out: [i64]) -> i32
+    fn note_create(path: [u8], user_id: i64, title: [u8], body: [u8], created_at: i64, mut out: [i64]) -> i32
+    fn note_find(path: [u8], id: i64, user_id: i64, mut out: [i64], mut titlebuf: [u8], mut bodybuf: [u8]) -> i32
+    fn note_list_flat(path: [u8], user_id: i64, limit: i64, offset: i64, mut vals: [i64], mut titles: [u8], mut bodies: [u8], mut out: [i64]) -> i32
+    fn note_count(path: [u8], user_id: i64, mut out: [i64]) -> i32
+    fn note_update(path: [u8], id: i64, user_id: i64, title: [u8], body: [u8], mut out: [i64]) -> i32
+    fn note_delete(path: [u8], id: i64, user_id: i64, mut out: [i64]) -> i32
+    fn token_create(path: [u8], user_id: i64, name: [u8], hash: [u8], suffix: [u8], created_at: i64, mut out: [i64]) -> i32
+    fn token_by_hash(path: [u8], hash: [u8], mut out: [i64], mut namebuf: [u8], mut suffixbuf: [u8]) -> i32
+    fn token_list_flat(path: [u8], user_id: i64, mut vals: [i64], mut names: [u8], mut suffixes: [u8], mut out: [i64]) -> i32
+    fn token_revoke(path: [u8], id: i64, user_id: i64, now: i64, mut out: [i64]) -> i32
+    fn token_touch(path: [u8], id: i64, now: i64, mut out: [i64]) -> i32
+    fn device_create(path: [u8], hash: [u8], code: [u8], name: [u8], ip: [u8], ua: [u8], expires_at: i64, created_at: i64, mut out: [i64]) -> i32
+    fn device_by_hash(path: [u8], hash: [u8], mut out: [i64], mut codebuf: [u8], mut namebuf: [u8], mut ipbuf: [u8], mut uabuf: [u8], mut statusbuf: [u8]) -> i32
+    fn device_by_user_code(path: [u8], code: [u8], mut out: [i64], mut codebuf: [u8], mut namebuf: [u8], mut ipbuf: [u8], mut uabuf: [u8], mut statusbuf: [u8]) -> i32
+    fn device_approve(path: [u8], id: i64, user_id: i64, key: [u8], now: i64, mut out: [i64]) -> i32
+    fn device_deny(path: [u8], id: i64, mut out: [i64]) -> i32
+    fn device_pending(path: [u8], id: i64, mut out: [i64], mut keybuf: [u8]) -> i32
+    fn device_consume_clear(path: [u8], id: i64, mut out: [i64]) -> i32
+    fn device_mark_polled(path: [u8], id: i64, now: i64, mut out: [i64]) -> i32
+    fn device_delete(path: [u8], id: i64, mut out: [i64]) -> i32
+    fn device_purge(path: [u8], now: i64, mut out: [i64]) -> i32
+    fn migration_insert(path: [u8], version: i64, name: [u8], checksum: [u8]) -> i32
+    fn begin(path: [u8]) -> i32
+    fn commit(path: [u8]) -> i32
+    fn rollback(path: [u8]) -> i32
+}

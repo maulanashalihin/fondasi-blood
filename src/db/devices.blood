@@ -69,7 +69,7 @@ pub fn find_device_by_user_code(path: str, code: str) -> Option<DeviceCode> need
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "db device transitions (db::device parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_db_devices.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

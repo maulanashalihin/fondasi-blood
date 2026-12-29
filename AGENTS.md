@@ -6,11 +6,13 @@ code structurally consistent.
 
 ## Stack
 
-- **Blood v0.0.25+, one static binary.** Dep: `http` only (its
+- **Blood v0.0.25+, one static binary.** Deps: `http` (its
   `html` submodule provides `html.Buffer`/`html.Html`, which replaced
-  `http.HtmlBuf`/`http.SafeHtml` in 0.0.23), plus the
-  vendored SQLite C amalgamation (`ffi/sqlite3.c`, 3.50.4) behind a
-  thin C shim (`ffi/shim.c`) — see `ffi/README.md`. No `sql`/`bsqlite`.
+  `http.HtmlBuf`/`http.SafeHtml` in 0.0.23) and `bsqlite`, plus the
+  vendored SQLite C amalgamation (`ffi/sqlite3.c`, 3.55.0) behind a
+  thin C shim (`ffi/shim.c`) — see `ffi/README.md`. No `sql` package.
+  (`experiment/bsqlite-engine` branch: `DB_ENGINE=bsqlite` selects the
+  pure-Blood engine; default remains `amalgamation`.)
 - **Server shape:** `http.Exchange` + `WorkerLane`. The static
   `/health` and static assets are answered inline by the reactor
   (`FondasiRoutes`); the DB-ping `/healthz` and every other DB route
@@ -18,11 +20,14 @@ code structurally consistent.
 - **Server-rendered HTML** via `html.Buffer` → `html.Html`.
   User data only through `b.text`/`b.attr` (auto-escaped); raw
   strings are for markup this package wrote itself.
-- **SQLite** through the shareable `Shim` extern service
-  (`src/db/ffi.blood`): thread-local connections + cached prepared
-  statements in C. Reads call the shim directly from workers; writes
-  go through the group-commit writer actor (`src/db/writer.blood`).
-  No ORM, no codegen.
+- **SQLite** through the shareable `Shim` service (`src/db/shim.blood`),
+  with two providers behind it: `Shim.CAmalgamation`
+  (`src/db/ffi.blood`, vendored C over FFI: thread-local connections +
+  cached prepared statements in C; default) and `Shim.Bsql`
+  (`src/db/bsqlite_shim.blood`, pure Blood over pkg/bsqlite), selected
+  by `DB_ENGINE` in config/main. Reads call the shim directly from
+  workers; writes go through the group-commit writer actor
+  (`src/db/writer.blood`). No ORM, no codegen.
 - **Brand parity with fondasi-rust, one deliberate difference:** the
   slab in the brand mark/favicon is Blood red `#FF0000` (Rust orange
   `#F46623`). The favicon artwork is otherwise byte-identical to

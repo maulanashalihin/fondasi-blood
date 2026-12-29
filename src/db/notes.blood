@@ -89,7 +89,7 @@ pub fn count_notes(path: str, user_id: i64) -> u64 needs { Shim } fails { DbErro
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "db notes crud (db::notes parity)" {
-    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_db_notes.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

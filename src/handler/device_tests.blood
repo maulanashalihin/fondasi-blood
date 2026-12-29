@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "device flow happy path (device_flow_happy_path parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_device.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -84,7 +84,7 @@ test "device flow happy path (device_flow_happy_path parity)" {
 }
 
 test "device deny and expiry (device_deny_and_expiry parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_device2.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -158,7 +158,7 @@ test "device deny and expiry (device_deny_and_expiry parity)" {
 }
 
 test "device page states and edges (device parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_device_states.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)

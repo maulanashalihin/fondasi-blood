@@ -7,7 +7,7 @@
 [![CI](https://github.com/maulanashalihin/fondasi-blood/actions/workflows/ci.yml/badge.svg)](https://github.com/maulanashalihin/fondasi-blood/actions)
 [![Coverage](https://codecov.io/gh/maulanashalihin/fondasi-blood/graph/badge.svg)](https://codecov.io/gh/maulanashalihin/fondasi-blood)
 [![Blood](https://img.shields.io/badge/blood-0.0.25%2B-red)](https://blood-lang.org)
-[![SQLite](https://img.shields.io/badge/SQLite-3.50.4-003B57?logo=sqlite)](https://www.sqlite.org)
+[![SQLite](https://img.shields.io/badge/SQLite-3.55.0-003B57?logo=sqlite)](https://www.sqlite.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Production starter for small Blood web apps: auth (password + Google)
@@ -324,7 +324,7 @@ Same fondasi DX and auth flows as fondasi-rust, rebuilt on Blood:
 | fondasi-rust | fondasi-blood |
 |---|---|
 | ntex 4 (tokio backend) | Blood `http.Exchange` + `WorkerLane` (reactor-inline static, worker pool for DB routes) |
-| rusqlite (bundled) + per-worker read connections + single-writer group commit | FFI shim over vendored SQLite 3.50.4 amalgamation: thread-local connections, cached prepared statements, single group-commit writer actor |
+| rusqlite (bundled) + per-worker read connections + single-writer group commit | FFI shim over vendored SQLite 3.55.0 amalgamation: thread-local connections, cached prepared statements, single group-commit writer actor |
 | askama (compiled, type-checked) | `html.Buffer` builders → `html.Html` (escaped by construction) |
 | argon2 (RustCrypto, same PHC `$argon2id$v=19$m=65536,t=3,p=1`) | Blood `std.crypto` argon2id, same PHC params (swap point — upstream crypto is unaudited) |
 | Double-Submit-Cookie middleware (on, except `APP_ENV=dev`) | Same double-submit semantics (`fondasi_csrf` cookie vs field) |
@@ -470,7 +470,7 @@ src/                all Blood sources, one namespace (fondasi_blood);
 │   ├── layout.blood      guest/auth/app shells + brand mark + icons
 │   └── pages/            one file per page (home, auth, todos, settings, device, error) + shared form helpers
 └── test_support.blood shared test helpers (unit tests colocate in module files)
-ffi/                  vendored SQLite 3.50.4 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
+ffi/                  vendored SQLite 3.55.0 amalgamation (sqlite3.c/h) + shim.c — see ffi/README.md (top level, sibling of src/)
 public/               hand-placed files served at /public/<name> (1-day cache; version filenames to bust; favicon.svg also embeds as FAVICON_SVG + README logo)
 justfile            thin wrapper over scripts/dev.sh
 scripts/dev.sh      dev lifecycle (dev/dev-bg/status/logs/stop/reset/guard/smoke/check/test/coverage/build/css/favicon)

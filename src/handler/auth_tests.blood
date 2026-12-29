@@ -6,7 +6,7 @@ namespace fondasi_blood
 // --- tests (discovered by blood test; not part of the release binary) ---
 
 test "login rejects wrong password and accepts the right one" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_login.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -64,7 +64,7 @@ test "login rejects wrong password and accepts the right one" {
 }
 
 test "register validation and taken email (register_validation_and_taken parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_register.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -112,7 +112,7 @@ test "register validation and taken email (register_validation_and_taken parity)
 }
 
 test "login next redirect is safe (login_next_redirect_is_safe parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_next.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -157,7 +157,7 @@ test "login next redirect is safe (login_next_redirect_is_safe parity)" {
 }
 
 test "remember-me extends session (remember_me_extends_session parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_remember.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -188,7 +188,7 @@ test "remember-me extends session (remember_me_extends_session parity)" {
 }
 
 test "profile ops (profile_ops parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_profile.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -273,7 +273,7 @@ test "profile ops (profile_ops parity)" {
 }
 
 test "admin guards and page (admin_page_forbidden_then_allowed parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_admin.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -314,7 +314,7 @@ test "admin guards and page (admin_page_forbidden_then_allowed parity)" {
 }
 
 test "api keys lifecycle (api_keys_page_lifecycle parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_apikeys.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -377,7 +377,7 @@ test "api keys lifecycle (api_keys_page_lifecycle parity)" {
 }
 
 test "profile edges and password-less account (profile_ops parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_profile_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -447,7 +447,7 @@ test "profile edges and password-less account (profile_ops parity)" {
 }
 
 test "admin verified badge and api key guards (admin/api_keys parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_admin_edges.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -502,7 +502,7 @@ test "admin verified badge and api key guards (admin/api_keys parity)" {
 }
 
 test "auth next field, email preservation and device requested-from (templates parity)" {
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_misc2.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -556,7 +556,7 @@ test "auth next field, email preservation and device requested-from (templates p
 
 test "google oauth login and callback (google parity)" {
     // Disabled without creds: route answers 400, button hidden.
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         let db_path: str = "/tmp/fondasi_blood_test_google_off.db"
         reset_db(db_path)
         let wjobs: std.sync.Channel<WriteJob> = std.sync.Channel.new(16u64)
@@ -580,7 +580,7 @@ test "google oauth login and callback (google parity)" {
     }
     // Enabled: redirect carries state, callback exchanges via the
     // stub client, creates the user, and signs in.
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         http.ClientStubCtrl.on_post("/token", 200u16, "{\"access_token\":\"tok123\"}")
         http.ClientStubCtrl.on_get("/oauth2/v2/userinfo", 200u16, "{\"id\":\"g123\",\"email\":\"ada@gmail.com\",\"verified_email\":true,\"name\":\"Ada G\"}")
         let db_path: str = "/tmp/fondasi_blood_test_google.db"
@@ -634,7 +634,7 @@ test "google oauth login and callback (google parity)" {
     }
     // Linking: a password account with the same email gains the
     // google_id and keeps its password.
-    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs(), http.Client.Stub(http.ClientStubConfig.empty()), std.sys.Clock.Live, std.sys.Random.Live, std.sys.Stdio.Null, Shim.CAmalgamation, std.tasks.PoolTasks } {
         http.ClientStubCtrl.on_post("/token", 200u16, "{\"access_token\":\"tok999\"}")
         http.ClientStubCtrl.on_get("/oauth2/v2/userinfo", 200u16, "{\"id\":\"g999\",\"email\":\"bob@gmail.com\",\"verified_email\":true,\"name\":\"Bob\"}")
         let db_path: str = "/tmp/fondasi_blood_test_google_link.db"
