@@ -9,6 +9,7 @@
 [![Blood](https://img.shields.io/badge/blood-0.0.25%2B-red)](https://blood-lang.org)
 [![SQLite](https://img.shields.io/badge/SQLite-3.55.0-003B57?logo=sqlite)](https://www.sqlite.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/maulanashalihin/fondasi-blood.svg)](https://bloodpkg.org/pkg/maulanashalihin/fondasi-blood/)
 
 Production starter for small Blood web apps: auth (password + Google)
 + CRUD + SQLite in one static binary, one file. Blood sibling of
